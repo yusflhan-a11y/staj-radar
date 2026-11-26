@@ -67,9 +67,11 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-### 5. Sistemi Test Edin
+### 5. Sistemi Çalıştırın
 ```bash
-python3 test_step1.py
+python3 main.py
+# Sadece staj ilanları için:
+python3 main.py --staj
 ```
 
 ---

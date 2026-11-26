@@ -1,8 +1,10 @@
 import argparse
+from collections import Counter
 
 from loguru import logger
 
 from src.config import settings
+from src.pipeline import JobPipeline
 from src.scrapers.youthall_scraper import YouthallScraper
 
 
@@ -27,14 +29,24 @@ def main() -> None:
     max_pages = None if args.pages == 0 else args.pages
 
     scraper = YouthallScraper(category_path=category_path, max_pages=max_pages)
-    jobs = scraper.scrape()
+    raw_jobs = scraper.scrape()
 
-    print(f"\nToplam {len(jobs)} ilan bulundu.\n")
+    pipeline = JobPipeline()
+    jobs = pipeline.process(raw_jobs)
+
+    print(f"\nToplam {len(jobs)} temiz ilan bulundu.\n")
+
+    print("Kategori Dağılımı:")
+    for category, count in Counter(j.department_category for j in jobs).most_common():
+        print(f"  • {category}: {count}")
+    print()
+
     for idx, job in enumerate(jobs[:10], start=1):
         place = job.location or job.work_model or "Belirtilmemiş"
         deadline = job.application_deadline or "Belirtilmemiş"
         job_type = job.job_type or "Belirtilmemiş"
-        print(f"{idx:2d}. {job.company_name} — {job.title}")
+        category = job.department_category or "Belirtilmemiş"
+        print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
         print(f"    Tür: {job_type} | Konum/Model: {place} | Son Başvuru: {deadline}")
         print(f"    Link: {job.job_url}\n")
 

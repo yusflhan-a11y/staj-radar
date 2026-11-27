@@ -1,11 +1,28 @@
 import argparse
-from collections import Counter
+from typing import Sequence, Union
 
 from loguru import logger
 
 from src.config import settings
+from src.db import JobRecord, JobRepository, init_db
+from src.models.job import RawJobListing
 from src.pipeline import JobPipeline
 from src.scrapers.youthall_scraper import YouthallScraper
+
+
+def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10) -> None:
+    """İlan listesini terminalde okunaklı biçimde yazdırır."""
+    for idx, job in enumerate(jobs[:limit], start=1):
+        place = job.location or job.work_model or "Belirtilmemiş"
+        deadline = job.application_deadline or "Belirtilmemiş"
+        job_type = job.job_type or "Belirtilmemiş"
+        category = job.department_category or "Belirtilmemiş"
+        print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
+        print(f"    Tür: {job_type} | Konum/Model: {place} | Son Başvuru: {deadline}")
+        print(f"    Link: {job.job_url}\n")
+
+    if len(jobs) > limit:
+        print(f"... ve {len(jobs) - limit} ilan daha.")
 
 
 def main() -> None:
@@ -21,9 +38,36 @@ def main() -> None:
         action="store_true",
         help="Sadece staj ilanlarını tara (/tr/is-ilanlari/stajyer/)",
     )
+    parser.add_argument(
+        "--liste",
+        action="store_true",
+        help="Siteyi taramadan doğrudan veritabanındaki kayıtlı ilanları listele",
+    )
+    parser.add_argument(
+        "--kategori",
+        type=str,
+        default=None,
+        help="Belirli bir bölüm kategorisindeki kayıtlı ilanları filtrele",
+    )
     args = parser.parse_args()
 
     logger.info(f"{settings.APP_NAME} başlatılıyor...")
+    init_db()
+    repo = JobRepository()
+
+    if args.liste:
+        saved_jobs = repo.get_jobs(department_category=args.kategori, limit=50)
+        total_in_db = repo.count_jobs()
+        print(f"\nVeritabanında toplam {total_in_db} kayıtlı ilan var.")
+        if args.kategori:
+            print(f"Filtre: '{args.kategori}' -> {len(saved_jobs)} ilan bulundu.\n")
+        else:
+            print("\nKayıtlı Kategori Dağılımı:")
+            for cat, count in repo.category_summary():
+                print(f"  • {cat}: {count}")
+            print()
+        print_jobs(saved_jobs, limit=15)
+        return
 
     category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
     max_pages = None if args.pages == 0 else args.pages
@@ -34,24 +78,22 @@ def main() -> None:
     pipeline = JobPipeline()
     jobs = pipeline.process(raw_jobs)
 
-    print(f"\nToplam {len(jobs)} temiz ilan bulundu.\n")
+    inserted, updated = repo.save_jobs(jobs)
+    total_in_db = repo.count_jobs()
 
-    print("Kategori Dağılımı:")
-    for category, count in Counter(j.department_category for j in jobs).most_common():
+    print(
+        f"\nTarama özeti: {len(jobs)} temiz ilan işlendi "
+        f"({inserted} yeni eklendi, {updated} güncellendi | DB toplam: {total_in_db}).\n"
+    )
+
+    print("Veritabanındaki Kategori Dağılımı:")
+    for category, count in repo.category_summary():
         print(f"  • {category}: {count}")
     print()
 
-    for idx, job in enumerate(jobs[:10], start=1):
-        place = job.location or job.work_model or "Belirtilmemiş"
-        deadline = job.application_deadline or "Belirtilmemiş"
-        job_type = job.job_type or "Belirtilmemiş"
-        category = job.department_category or "Belirtilmemiş"
-        print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
-        print(f"    Tür: {job_type} | Konum/Model: {place} | Son Başvuru: {deadline}")
-        print(f"    Link: {job.job_url}\n")
-
-    if len(jobs) > 10:
-        print(f"... ve {len(jobs) - 10} ilan daha.")
+    if args.kategori:
+        jobs = [j for j in jobs if j.department_category == args.kategori]
+    print_jobs(jobs, limit=10)
 
 
 if __name__ == "__main__":

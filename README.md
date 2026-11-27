@@ -69,9 +69,15 @@ cp .env.example .env
 
 ### 5. Sistemi Çalıştırın
 ```bash
+# İlanları çek, temizle, kategorize et ve veritabanına kaydet:
 python3 main.py
-# Sadece staj ilanları için:
+
+# Sadece staj ilanlarını tara:
 python3 main.py --staj
+
+# Kayıtlı ilanları siteyi taramadan veritabanından listele:
+python3 main.py --liste
+python3 main.py --liste --kategori "Bilgisayar & Yazılım"
 ```
 
 ---

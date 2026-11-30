@@ -13,11 +13,11 @@ from src.scrapers.youthall_scraper import YouthallScraper
 def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10) -> None:
     """İlan listesini terminalde okunaklı biçimde yazdırır."""
     for idx, job in enumerate(jobs[:limit], start=1):
-        location = job.location or "Belirtilmemiş"
-        work_model = job.work_model or "Belirtilmemiş"
-        deadline = job.application_deadline or "Belirtilmemiş"
-        job_type = job.job_type or "Belirtilmemiş"
-        category = job.department_category or "Belirtilmemiş"
+        location = job.location or "Bilinmiyor"
+        work_model = job.work_model or "Bilinmiyor"
+        deadline = job.application_deadline or "Bilinmiyor"
+        job_type = job.job_type or "Bilinmiyor"
+        category = job.department_category or "Bilinmiyor"
         print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
         print(
             f"    Tür: {job_type} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"

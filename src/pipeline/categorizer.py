@@ -861,6 +861,8 @@ GENERIC_SOURCE_DEPARTMENTS = {
     "other",
     "genel",
     "general",
+    "bilinmiyor",
+    "belirtilmemiş",
 }
 
 
@@ -875,16 +877,20 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
     """
     title_text = job.title or ""
     source_dept = (job.source_department or "").strip()
-    summary_text = job.short_summary or ""
-    full_text = job.full_description or ""
+    raw_summary = (job.short_summary or "").strip()
+    raw_full = (job.full_description or "").strip()
+    summary_text = "" if turkish_lower(raw_summary) in ("bilinmiyor", "belirtilmemiş") else raw_summary
+    full_text = "" if turkish_lower(raw_full) in ("bilinmiyor", "belirtilmemiş") else raw_full
 
+    dept_lower = turkish_lower(source_dept)
+    is_missing_dept = not source_dept or dept_lower in ("bilinmiyor", "belirtilmemiş")
     is_generic_dept = (
-        turkish_lower(source_dept) in GENERIC_SOURCE_DEPARTMENTS
-        or source_dept.count(",") >= 2
+        not is_missing_dept
+        and (dept_lower in GENERIC_SOURCE_DEPARTMENTS or source_dept.count(",") >= 2)
     )
     # Çoklu departman yazılmışsa (ör. Siemens'in 14 departmanı) bunları arka plan
     # etiketlerinde kullanabilmek için yine de eşleştiriyoruz.
-    searchable_dept = "" if turkish_lower(source_dept) in GENERIC_SOURCE_DEPARTMENTS else source_dept
+    searchable_dept = "" if (is_missing_dept or dept_lower in GENERIC_SOURCE_DEPARTMENTS) else source_dept
 
     primary_scores: List[Tuple[int, int, str]] = []
     eligible_scores: List[Tuple[int, str]] = []

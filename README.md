@@ -23,6 +23,31 @@
 
 ---
 
+##  Her İlanda Toplanan Bilgiler
+
+İlanlardan toplanan her veri veritabanındaki `jobs` tablosuna aşağıdaki sütunlarla kaydedilir. İlan sahibinin girmediği metin alanlarına otomatik olarak **`Bilinmiyor`** yazılır:
+
+| # | Alan Adı | Ne İçerir? | Veri Yoksa |
+|---|----------|------------|------------|
+| 1 | **İlan Başlığı** (`title`) | Pozisyon veya program adı | *(Zorunlu)* |
+| 2 | **Şirket Adı** (`company_name`) | İlanı açan şirket | *(Zorunlu)* |
+| 3 | **Başvuru Linki** (`job_url`) | Orijinal başvuru sayfası | *(Zorunlu)* |
+| 4 | **Şirket Logosu** (`company_logo_url`) | Şirket logosunun resim adresi | Boş kalır |
+| 5 | **Şehir / Lokasyon** (`location`) | İstanbul, Ankara, Tüm Türkiye vb. | `Bilinmiyor` |
+| 6 | **Çalışma Şekli** (`work_model`) | Ofiste, Hibrit, Uzaktan | `Bilinmiyor` |
+| 7 | **İlan Türü** (`job_type`) | Stajyer, Tam Zamanlı, Yarı Zamanlı, Gönüllü vb. | `Bilinmiyor` |
+| 8 | **Kısa Özet** (`short_summary`) | İlan kartında görünecek 1–2 cümlelik özet | `Bilinmiyor` |
+| 9 | **Tam Açıklama** (`full_description`) | Detay sayfasındaki tüm ilan metni | `Bilinmiyor` |
+| 10 | **Yayınlanma Tarihi** (`published_at`) | İlanın siteye eklendiği tarih | `Bilinmiyor` |
+| 11 | **Son Başvuru Tarihi** (`application_deadline`) | Başvuruların kapanacağı tarih | `Bilinmiyor` |
+| 12 | **Kaynak Departman** (`source_department`) | Sitenin kendi yazdığı departman etiketi | `Bilinmiyor` |
+| 13 | **Görünen Bölüm** (`department_category`) | İlan kartında görünen ana bölüm etiketi | `Genel / Çok Disiplinli` |
+| 14 | **Uygun Tüm Bölümler** (`eligible_departments`) | Arka planda filtreleme için uygun tüm bölümler | `Genel / Çok Disiplinli` |
+| 15 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği site (ör. `Youthall`) | *(Zorunlu)* |
+| 16 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
+
+---
+
 ##  Proje Klasör Anatomisi
 
 ```text

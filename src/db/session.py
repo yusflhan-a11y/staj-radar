@@ -1,11 +1,21 @@
 from typing import Optional
 
 from loguru import logger
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from src.config import settings
 from src.db.models import Base
+
+# Mevcut veritabanı tablolarına sonradan eklenen sütunları otomatik tamamlar
+_MIGRATION_COLUMNS = {
+    "jobs": {
+        "full_description": "TEXT",
+        "published_at": "VARCHAR(100)",
+        "source_department": "VARCHAR(255)",
+        "eligible_departments": "TEXT",
+    }
+}
 
 
 def create_db_engine(database_url: Optional[str] = None) -> Engine:
@@ -22,8 +32,25 @@ engine = create_db_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
+def _ensure_columns(target_engine: Engine) -> None:
+    """Eski bir veritabanı dosyası varsa yeni eklenen sütunları veri kaybetmeden ekler."""
+    inspector = inspect(target_engine)
+    existing_tables = set(inspector.get_table_names())
+
+    with target_engine.begin() as conn:
+        for table_name, expected_cols in _MIGRATION_COLUMNS.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+            for col_name, col_type in expected_cols.items():
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+                    logger.info(f"[DB] Yeni sütun eklendi: {table_name}.{col_name}")
+
+
 def init_db(db_engine: Optional[Engine] = None) -> None:
-    """Veritabanı tabloları yoksa otomatik olarak oluşturur."""
+    """Veritabanı tabloları yoksa oluşturur, varsa eksik yeni sütunları tamamlar."""
     target_engine = db_engine or engine
     Base.metadata.create_all(bind=target_engine)
+    _ensure_columns(target_engine)
     logger.info(f"[DB] Veritabanı hazırlandı: {target_engine.url}")

@@ -13,12 +13,17 @@ from src.scrapers.youthall_scraper import YouthallScraper
 def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10) -> None:
     """İlan listesini terminalde okunaklı biçimde yazdırır."""
     for idx, job in enumerate(jobs[:limit], start=1):
-        place = job.location or job.work_model or "Belirtilmemiş"
+        location = job.location or "Belirtilmemiş"
+        work_model = job.work_model or "Belirtilmemiş"
         deadline = job.application_deadline or "Belirtilmemiş"
         job_type = job.job_type or "Belirtilmemiş"
         category = job.department_category or "Belirtilmemiş"
         print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
-        print(f"    Tür: {job_type} | Konum/Model: {place} | Son Başvuru: {deadline}")
+        print(
+            f"    Tür: {job_type} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"
+        )
+        if job.short_summary:
+            print(f"    Özet: {job.short_summary}")
         print(f"    Link: {job.job_url}\n")
 
     if len(jobs) > limit:
@@ -37,6 +42,11 @@ def main() -> None:
         "--staj",
         action="store_true",
         help="Sadece staj ilanlarını tara (/tr/is-ilanlari/stajyer/)",
+    )
+    parser.add_argument(
+        "--hizli",
+        action="store_true",
+        help="Detay sayfalarına girmeden sadece liste kartlarını hızlıca tara",
     )
     parser.add_argument(
         "--liste",
@@ -78,7 +88,11 @@ def main() -> None:
     category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
     max_pages = None if args.pages == 0 else args.pages
 
-    scraper = YouthallScraper(category_path=category_path, max_pages=max_pages)
+    scraper = YouthallScraper(
+        category_path=category_path,
+        max_pages=max_pages,
+        fetch_details=not args.hizli,
+    )
     raw_jobs = scraper.scrape()
 
     pipeline = JobPipeline()
@@ -98,8 +112,12 @@ def main() -> None:
     print()
 
     if args.kategori:
-        jobs = [j for j in jobs if j.department_category == args.kategori]
-    print_jobs(jobs, limit=10)
+        jobs = [
+            j
+            for j in jobs
+            if j.department_category == args.kategori or args.kategori in j.eligible_departments
+        ]
+    print_jobs(jobs, limit=args.limit)
 
 
 if __name__ == "__main__":

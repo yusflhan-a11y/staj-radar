@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from loguru import logger
 
 from src.models.job import RawJobListing
-from src.pipeline.categorizer import categorize_job, turkish_lower
+from src.pipeline.categorizer import categorize_job_details, turkish_lower
 from src.pipeline.cleaner import clean_listing
 
 
@@ -46,8 +46,15 @@ class JobPipeline:
             seen_urls.add(url_key)
             seen_fingerprints.add(fp_key)
 
-            category = cleaned.department_category or categorize_job(cleaned)
-            categorized = cleaned.model_copy(update={"department_category": category})
+            detected_category, detected_departments = categorize_job_details(cleaned)
+            category = cleaned.department_category or detected_category
+            eligible = cleaned.eligible_departments or detected_departments
+            categorized = cleaned.model_copy(
+                update={
+                    "department_category": category,
+                    "eligible_departments": eligible,
+                }
+            )
             processed.append(categorized)
 
         category_counts = Counter(job.department_category for job in processed)

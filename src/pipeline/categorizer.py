@@ -12,7 +12,6 @@ DEFAULT_CATEGORY = "Genel / Çok Disiplinli"
 DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
     "Bilgisayar & Yazılım": (
         [
-            "it",
             "ai",
             "ml",
             "nlp",
@@ -140,6 +139,12 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "system admin",
             "it infrastructure",
             "it support",
+            "it intern",
+            "it manager",
+            "it specialist",
+            "it uzman",
+            "it stajyer",
+            "it departman",
             "teknik destek",
             "software engineer",
             "software developer",
@@ -849,24 +854,87 @@ def _count_matches(text: str, exact_words: List[str], phrases: List[str]) -> int
     return matches
 
 
-def categorize_job(job: RawJobListing) -> str:
+GENERIC_SOURCE_DEPARTMENTS = {
+    "çeşitli departmanlar",
+    "various departments",
+    "diğer",
+    "other",
+    "genel",
+    "general",
+}
+
+
+def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
     """
-    İlan başlığı ve kısa özetine bakarak en uygun üniversite/kariyer kategorisini belirler.
-    Başlıktaki eşleşmeler özetten daha yüksek ağırlığa (3x) sahiptir.
+    İlan için hem görünen ana etiketi (department_category) hem de arka planda
+    filtreleme için uygun olduğu tüm bölümlerin listesini (eligible_departments) döndürür.
+
+    Örneğin birden fazla departmana açık bir ilanda görünen etiket
+    'Genel / Çok Disiplinli' kalırken, arka planda ilgili tüm bölümler saklanır;
+    böylece kullanıcı o bölümlerden hangisini seçerse seçsin ilan karşısına çıkar.
     """
     title_text = job.title or ""
+    source_dept = (job.source_department or "").strip()
     summary_text = job.short_summary or ""
+    full_text = job.full_description or ""
 
-    best_category = DEFAULT_CATEGORY
-    best_score = 0
+    is_generic_dept = (
+        turkish_lower(source_dept) in GENERIC_SOURCE_DEPARTMENTS
+        or source_dept.count(",") >= 2
+    )
+    # Çoklu departman yazılmışsa (ör. Siemens'in 14 departmanı) bunları arka plan
+    # etiketlerinde kullanabilmek için yine de eşleştiriyoruz.
+    searchable_dept = "" if turkish_lower(source_dept) in GENERIC_SOURCE_DEPARTMENTS else source_dept
+
+    primary_scores: List[Tuple[int, int, str]] = []
+    eligible_scores: List[Tuple[int, str]] = []
 
     for category, (exact_words, phrases) in DEPARTMENT_RULES.items():
         title_hits = _count_matches(title_text, exact_words, phrases)
+        dept_hits = _count_matches(searchable_dept, exact_words, phrases)
         summary_hits = _count_matches(summary_text, exact_words, phrases)
-        score = (title_hits * 3) + summary_hits
+        full_hits = _count_matches(full_text, exact_words, phrases)
 
-        if score > best_score:
-            best_score = score
-            best_category = category
+        # Arka planda filtreleme için uygun bölüm mü?
+        # Başlıkta, kaynak departmanda veya özette geçtiyse ya da tam açıklamada en az 2 kez
+        # geçtiyse bu bölüm öğrencisinin karşısına çıkabilir.
+        if title_hits >= 1 or dept_hits >= 1 or summary_hits >= 1 or full_hits >= 2:
+            bg_score = (title_hits * 5) + (dept_hits * 4) + (summary_hits * 2) + full_hits
+            eligible_scores.append((bg_score, category))
 
-    return best_category
+        # Görünen ana etiket puanı
+        eff_dept_hits = 0 if is_generic_dept else dept_hits
+        eff_full_hits = 0 if (is_generic_dept and title_hits == 0) else full_hits
+        strong_score = (title_hits * 5) + (eff_dept_hits * 4) + (summary_hits * 2)
+        total_score = strong_score + eff_full_hits
+        if total_score > 0:
+            primary_scores.append((total_score, strong_score, category))
+
+    # Görünen ana etiketi belirle
+    if not primary_scores:
+        primary_category = DEFAULT_CATEGORY
+    else:
+        primary_scores.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        best_total, best_strong, best_category = primary_scores[0]
+        second_total = primary_scores[1][0] if len(primary_scores) > 1 else 0
+        if best_strong == 0 and (best_total < 3 or best_total == second_total):
+            primary_category = DEFAULT_CATEGORY
+        else:
+            primary_category = best_category
+
+    # Arka plandaki uygun bölümleri puana göre sırala
+    eligible_scores.sort(key=lambda item: item[0], reverse=True)
+    eligible_departments = [cat for _, cat in eligible_scores]
+
+    if primary_category != DEFAULT_CATEGORY and primary_category not in eligible_departments:
+        eligible_departments.insert(0, primary_category)
+    elif not eligible_departments:
+        eligible_departments = [DEFAULT_CATEGORY]
+
+    return primary_category, eligible_departments
+
+
+def categorize_job(job: RawJobListing) -> str:
+    """Sadece görünen ana bölüm kategorisini döndürür."""
+    primary, _ = categorize_job_details(job)
+    return primary

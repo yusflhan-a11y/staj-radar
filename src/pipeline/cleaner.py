@@ -38,16 +38,25 @@ def normalize_location(location: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+MISSING_VALUE_LABEL = "Belirtilmemiş"
+
+
 def clean_listing(job: RawJobListing) -> RawJobListing:
-    """Bir RawJobListing kaydının tüm metin alanlarını temizleyip yeni kopya döner."""
+    """
+    Bir RawJobListing kaydının tüm metin alanlarını temizleyip yeni kopya döner.
+    İlan sahibinin girmediği konum/çalışma şekli gibi alanlara 'Belirtilmemiş' yazar.
+    """
     return job.model_copy(
         update={
             "title": clean_text(job.title) or job.title,
             "company_name": clean_text(job.company_name) or job.company_name,
-            "location": normalize_location(job.location),
-            "work_model": clean_text(job.work_model),
-            "job_type": clean_text(job.job_type),
+            "location": normalize_location(job.location) or MISSING_VALUE_LABEL,
+            "work_model": clean_text(job.work_model) or MISSING_VALUE_LABEL,
+            "job_type": clean_text(job.job_type) or MISSING_VALUE_LABEL,
             "short_summary": clean_text(job.short_summary),
-            "application_deadline": clean_text(job.application_deadline),
+            "full_description": clean_text(job.full_description),
+            "published_at": clean_text(job.published_at),
+            "application_deadline": clean_text(job.application_deadline) or MISSING_VALUE_LABEL,
+            "source_department": clean_text(job.source_department),
         }
     )

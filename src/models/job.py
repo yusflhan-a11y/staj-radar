@@ -1,6 +1,7 @@
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, HttpUrl, Field
+
 
 class RawJobListing(BaseModel):
     """
@@ -17,12 +18,19 @@ class RawJobListing(BaseModel):
     work_model: Optional[str] = Field(None, description="Uzaktan / Hibrit / Ofiste")
     job_type: Optional[str] = Field(None, description="İlan türü ve tecrübe seviyesi (Staj, Yeni Mezun vb.)")
 
-    # 3. Kısa Özet ve Tarih
+    # 3. Özet, Tam Açıklama ve Tarihler
     short_summary: Optional[str] = Field(None, description="Spesifik 1-2 cümlelik kısa özet")
+    full_description: Optional[str] = Field(None, description="İlanın detay sayfasındaki tam açıklaması")
+    published_at: Optional[str] = Field(None, description="İlanın yayınlanma tarihi")
     application_deadline: Optional[str] = Field(None, description="Son başvuru tarihi")
 
-    # 4. Uygulama Sekme Kategorisi
-    department_category: Optional[str] = Field(None, description="Uygulama sekmesi (Bilgisayar Müh., Pazarlama vb.)")
+    # 4. Uygulama Sekme Kategorisi ve Kaynak Departman
+    source_department: Optional[str] = Field(None, description="Sitenin kendi belirttiği departman")
+    department_category: Optional[str] = Field(None, description="İlanda görünen ana kategori etiketi")
+    eligible_departments: List[str] = Field(
+        default_factory=list,
+        description="Arka planda filtreleme için ilanın uygun olduğu tüm bölümler",
+    )
 
     # 5. Sistem Takip Bilgileri
     source_platform: str = Field(..., description="Hangi siteden çekildi (Örn: Youthall)")

@@ -30,12 +30,16 @@ class JobRecord(Base):
     work_model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     job_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
-    # 3. Kısa Özet ve Tarih
+    # 3. Özet, Tam Açıklama ve Tarihler
     short_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    full_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    published_at: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     application_deadline: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
-    # 4. Uygulama Sekme Kategorisi
+    # 4. Uygulama Sekme Kategorisi ve Kaynak Departman
+    source_department: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     department_category: Mapped[Optional[str]] = mapped_column(String(150), nullable=True, index=True)
+    eligible_departments: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # 5. Sistem Takip Bilgileri
     source_platform: Mapped[str] = mapped_column(String(100), nullable=False, index=True)

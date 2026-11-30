@@ -49,6 +49,12 @@ def main() -> None:
         default=None,
         help="Belirli bir bölüm kategorisindeki kayıtlı ilanları filtrele",
     )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=15,
+        help="Ekranda gösterilecek maksimum ilan sayısı (varsayılan: 15)",
+    )
     args = parser.parse_args()
 
     logger.info(f"{settings.APP_NAME} başlatılıyor...")
@@ -56,7 +62,7 @@ def main() -> None:
     repo = JobRepository()
 
     if args.liste:
-        saved_jobs = repo.get_jobs(department_category=args.kategori, limit=50)
+        saved_jobs = repo.get_jobs(department_category=args.kategori, limit=max(args.limit, 100))
         total_in_db = repo.count_jobs()
         print(f"\nVeritabanında toplam {total_in_db} kayıtlı ilan var.")
         if args.kategori:
@@ -66,7 +72,7 @@ def main() -> None:
             for cat, count in repo.category_summary():
                 print(f"  • {cat}: {count}")
             print()
-        print_jobs(saved_jobs, limit=15)
+        print_jobs(saved_jobs, limit=args.limit)
         return
 
     category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"

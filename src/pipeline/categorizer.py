@@ -88,6 +88,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "algoritma",
             "kodlama",
             "yazılımcı",
+            "analytics",
         ],
         [
             "yazılım",
@@ -240,6 +241,8 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "havacılık",
             "otomotiv",
             "tesisat",
+            "production",
+            "manufacturing",
         ],
         [
             "makine mühendis",
@@ -328,6 +331,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "satın alma",
             "procurement",
             "purchasing",
+            "purchases",
             "kalite kontrol",
             "kalite güvence",
             "quality control",
@@ -432,6 +436,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "mikrobiyoloji",
             "moleküler",
             "laboratuvar",
+            "laborant",
             "laboratory",
             "klinik",
             "clinical",

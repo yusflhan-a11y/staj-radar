@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -35,16 +35,37 @@ class JobRecord(Base):
     full_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     published_at: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     application_deadline: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    deadline_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
 
     # 4. Uygulama Sekme Kategorisi ve Kaynak Departman
     source_department: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     department_category: Mapped[Optional[str]] = mapped_column(String(150), nullable=True, index=True)
     eligible_departments: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
-    # 5. Sistem Takip Bilgileri
+    # 5. Sistem Takip ve Durum Bilgileri
     source_platform: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    expired_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     scraped_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=datetime.now,
+        onupdate=datetime.now,
+    )
+
+
+class SyncState(Base):
+    """
+    Nöbetçi ve tarayıcıların son tam tarama zamanı gibi sistem durumlarını
+    program yeniden başlasa bile hatırlaması için tutulan küçük durum tablosu.
+    """
+
+    __tablename__ = "sync_state"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(String(255), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,

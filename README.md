@@ -44,7 +44,8 @@
 | 13 | **Görünen Bölüm** (`department_category`) | İlan kartında görünen ana bölüm etiketi | `Genel / Çok Disiplinli` |
 | 14 | **Uygun Tüm Bölümler** (`eligible_departments`) | Arka planda filtreleme için uygun tüm bölümler | `Genel / Çok Disiplinli` |
 | 15 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği site (ör. `Youthall`) | *(Zorunlu)* |
-| 16 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
+| 16 | **Durum** (`is_active`) | Başvuruya açık mı (`Aktif`) yoksa süresi doldu mu (`Pasif`) | *(Otomatik)* |
+| 17 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
 
 ---
 
@@ -100,9 +101,15 @@ python3 main.py
 # Sadece staj ilanlarını tara:
 python3 main.py --staj
 
-# Kayıtlı ilanları siteyi taramadan veritabanından listele:
+# Kayıtlı aktif ilanları siteyi taramadan veritabanından listele:
 python3 main.py --liste
 python3 main.py --liste --kategori "Bilgisayar & Yazılım"
+
+# Süresi dolmuş (son 30 günde kapanan) ilanları görmek için:
+python3 main.py --kapananlar
+
+# Akıllı tempo nöbetçiyi başlat (gündüz 5 dk, gece 30 dk aralıkla yeni ilan yakalar):
+python3 main.py --nobetci
 ```
 
 ---

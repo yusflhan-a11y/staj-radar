@@ -14,6 +14,9 @@ _MIGRATION_COLUMNS = {
         "published_at": "VARCHAR(100)",
         "source_department": "VARCHAR(255)",
         "eligible_departments": "TEXT",
+        "deadline_date": "DATE",
+        "is_active": "BOOLEAN NOT NULL DEFAULT TRUE",
+        "expired_at": "DATETIME",
     }
 }
 

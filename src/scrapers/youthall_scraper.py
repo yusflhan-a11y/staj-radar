@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, Tag
@@ -41,6 +41,7 @@ class YouthallScraper(BaseScraper):
         delay_seconds: float = 0.4,
         fetch_details: bool = True,
         detail_delay_seconds: float = 0.2,
+        known_urls: Optional[Set[str]] = None,
     ):
         super().__init__(platform_name="Youthall", base_url="https://www.youthall.com")
         self.start_url = urljoin(self.base_url, category_path)
@@ -48,6 +49,8 @@ class YouthallScraper(BaseScraper):
         self.delay_seconds = delay_seconds
         self.fetch_details = fetch_details
         self.detail_delay_seconds = detail_delay_seconds
+        self.known_urls = known_urls
+        self.last_scrape_completed: bool = False
 
     @staticmethod
     def _clean_text(element: Optional[Tag]) -> Optional[str]:
@@ -328,6 +331,8 @@ class YouthallScraper(BaseScraper):
         """Sayfaları gezip tüm benzersiz Youthall ilanlarını (ve istenirse detaylarını) toplar."""
         all_listings: List[RawJobListing] = []
         seen_urls: set[str] = set()
+        self.last_scrape_completed = False
+        had_fetch_error = False
 
         current_url: Optional[str] = self.start_url
         page_num = 1
@@ -339,6 +344,10 @@ class YouthallScraper(BaseScraper):
             logger.info(f"[{self.platform_name}] Sayfa {page_num} taranıyor...")
             html = self.fetch_page(current_url)
             if not html:
+                had_fetch_error = True
+                logger.warning(
+                    f"[{self.platform_name}] Sayfa {page_num} indirilemedi; tarama kısmi kaldı."
+                )
                 break
 
             page_listings, next_url = self._parse_page(html)
@@ -360,6 +369,18 @@ class YouthallScraper(BaseScraper):
 
             if current_url and (self.max_pages is None or page_num <= self.max_pages):
                 time.sleep(self.delay_seconds)
+
+        # Yalnızca hiçbir sayfa hatası yaşanmadıysa ve en az 1 sayfa okunduysa tarama eksiksiz sayılır
+        self.last_scrape_completed = (not had_fetch_error) and (page_num > 1)
+
+        if self.known_urls is not None:
+            new_listings = [job for job in all_listings if str(job.job_url) not in self.known_urls]
+            skipped = len(all_listings) - len(new_listings)
+            logger.info(
+                f"[{self.platform_name}] Hızlı kontrol: {len(new_listings)} yepyeni ilan bulundu "
+                f"({skipped} kayıtlı ilan atlandı)."
+            )
+            all_listings = new_listings
 
         if self.fetch_details and all_listings:
             logger.info(

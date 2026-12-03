@@ -1,3 +1,4 @@
+from datetime import datetime
 import argparse
 from typing import Sequence, Union
 
@@ -7,6 +8,7 @@ from src.config import settings
 from src.db import JobRecord, JobRepository, init_db
 from src.models.job import RawJobListing
 from src.pipeline import JobPipeline
+from src.scheduler import FULL_SYNC_STATE_KEY, YouthallWatcher
 from src.scrapers.youthall_scraper import YouthallScraper
 
 
@@ -18,7 +20,10 @@ def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10)
         deadline = job.application_deadline or "Bilinmiyor"
         job_type = job.job_type or "Bilinmiyor"
         category = job.department_category or "Bilinmiyor"
-        print(f"{idx:2d}. [{category}] {job.company_name} — {job.title}")
+        is_active = getattr(job, "is_active", True)
+        status_badge = "" if is_active else " [SÜRESİ DOLDU]"
+
+        print(f"{idx:2d}. [{category}]{status_badge} {job.company_name} — {job.title}")
         print(
             f"    Tür: {job_type} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"
         )
@@ -51,13 +56,40 @@ def main() -> None:
     parser.add_argument(
         "--liste",
         action="store_true",
-        help="Siteyi taramadan doğrudan veritabanındaki kayıtlı ilanları listele",
+        help="Siteyi taramadan doğrudan veritabanındaki aktif ilanları listele",
+    )
+    parser.add_argument(
+        "--kapananlar",
+        action="store_true",
+        help="Son 30 gün içinde süresi dolmuş/kapanmış ilanları listele",
+    )
+    parser.add_argument(
+        "--tumu",
+        action="store_true",
+        help="--liste ile birlikte kullanıldığında pasif ilanları da dahil et",
+    )
+    parser.add_argument(
+        "--nobetci",
+        action="store_true",
+        help="Akıllı tempo nöbetçiyi başlat (gündüz 5 dk, gece 30 dk aralıkla sürekli yeni ilan yakalar)",
+    )
+    parser.add_argument(
+        "--gunduz-dk",
+        type=int,
+        default=5,
+        help="Nöbetçi gündüz kontrol aralığı (dakika, varsayılan: 5)",
+    )
+    parser.add_argument(
+        "--gece-dk",
+        type=int,
+        default=30,
+        help="Nöbetçi gece kontrol aralığı (dakika, varsayılan: 30)",
     )
     parser.add_argument(
         "--kategori",
         type=str,
         default=None,
-        help="Belirli bir bölüm kategorisindeki kayıtlı ilanları filtrele",
+        help="Belirli bir bölüm kategorisindeki ilanları filtrele",
     )
     parser.add_argument(
         "--limit",
@@ -70,16 +102,47 @@ def main() -> None:
     logger.info(f"{settings.APP_NAME} başlatılıyor...")
     init_db()
     repo = JobRepository()
+    repo.refresh_expired_jobs()
+    repo.purge_old_expired_jobs(days=30)
+
+    if args.nobetci:
+        watcher = YouthallWatcher(
+            day_interval_minutes=args.gunduz_dk,
+            night_interval_minutes=args.gece_dk,
+            repository=repo,
+        )
+        watcher.run_forever()
+        return
+
+    if args.kapananlar:
+        expired_jobs = repo.get_recently_expired_jobs(
+            days=30,
+            department_category=args.kategori,
+            limit=max(args.limit, 100),
+        )
+        print(f"\nSon 30 günde kapanan ilan sayısı: {len(expired_jobs)}\n")
+        print_jobs(expired_jobs, limit=args.limit)
+        return
 
     if args.liste:
-        saved_jobs = repo.get_jobs(department_category=args.kategori, limit=max(args.limit, 100))
-        total_in_db = repo.count_jobs()
-        print(f"\nVeritabanında toplam {total_in_db} kayıtlı ilan var.")
+        active_only = not args.tumu
+        saved_jobs = repo.get_jobs(
+            department_category=args.kategori,
+            active_only=active_only,
+            limit=max(args.limit, 100),
+        )
+        active_count = repo.count_jobs(active_only=True)
+        passive_count = repo.count_jobs(active_only=False)
+        print(
+            f"\nVeritabanı durumu: {active_count} aktif ilan, "
+            f"{passive_count} son 30 günde kapanan ilan."
+        )
         if args.kategori:
-            print(f"Filtre: '{args.kategori}' -> {len(saved_jobs)} ilan bulundu.\n")
+            scope = "aktif" if active_only else "tüm"
+            print(f"Filtre: '{args.kategori}' ({scope}) -> {len(saved_jobs)} ilan bulundu.\n")
         else:
-            print("\nKayıtlı Kategori Dağılımı:")
-            for cat, count in repo.category_summary():
+            print("\nAktif İlanların Kategori Dağılımı:")
+            for cat, count in repo.category_summary(active_only=active_only):
                 print(f"  • {cat}: {count}")
             print()
         print_jobs(saved_jobs, limit=args.limit)
@@ -87,6 +150,7 @@ def main() -> None:
 
     category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
     max_pages = None if args.pages == 0 else args.pages
+    is_full_scan = max_pages is None and not args.staj
 
     scraper = YouthallScraper(
         category_path=category_path,
@@ -99,15 +163,27 @@ def main() -> None:
     jobs = pipeline.process(raw_jobs)
 
     inserted, updated = repo.save_jobs(jobs)
-    total_in_db = repo.count_jobs()
+    if is_full_scan and scraper.last_scrape_completed and jobs:
+        repo.mark_missing_as_inactive("Youthall", [str(j.job_url) for j in jobs])
+        repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, datetime.now())
+    elif is_full_scan and not scraper.last_scrape_completed:
+        logger.warning(
+            "[Main] Tam tarama yarım kaldığı için 'siteden kalktı' pasiflemesi güvenlik nedeniyle atlandı."
+        )
+    repo.refresh_expired_jobs()
+    repo.purge_old_expired_jobs(days=30)
+
+    active_count = repo.count_jobs(active_only=True)
+    passive_count = repo.count_jobs(active_only=False)
 
     print(
         f"\nTarama özeti: {len(jobs)} temiz ilan işlendi "
-        f"({inserted} yeni eklendi, {updated} güncellendi | DB toplam: {total_in_db}).\n"
+        f"({inserted} yeni eklendi, {updated} güncellendi | "
+        f"DB: {active_count} aktif, {passive_count} kapanan).\n"
     )
 
-    print("Veritabanındaki Kategori Dağılımı:")
-    for category, count in repo.category_summary():
+    print("Aktif İlanların Kategori Dağılımı:")
+    for category, count in repo.category_summary(active_only=True):
         print(f"  • {category}: {count}")
     print()
 

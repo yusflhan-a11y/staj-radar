@@ -74,6 +74,23 @@ def main() -> None:
         help="Akıllı tempo nöbetçiyi başlat (gündüz 5 dk, gece 30 dk aralıkla sürekli yeni ilan yakalar)",
     )
     parser.add_argument(
+        "--api",
+        action="store_true",
+        help="FastAPI sunucusunu başlat (tarayıcıda http://127.0.0.1:8000/docs)",
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default=settings.API_HOST,
+        help="API sunucusunun dinleyeceği adres (yerel: 127.0.0.1, telefon/ağ için: 0.0.0.0)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=settings.API_PORT,
+        help="API sunucusunun çalışacağı port numarası (varsayılan: 8000)",
+    )
+    parser.add_argument(
         "--gunduz-dk",
         type=int,
         default=5,
@@ -128,6 +145,17 @@ def main() -> None:
     repo = JobRepository()
     repo.refresh_expired_jobs()
     repo.purge_old_expired_jobs(days=30)
+
+    if args.api:
+        import uvicorn
+
+        display_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+        logger.info(
+            f"[API] Sunucu başlatılıyor: http://{args.host}:{args.port} "
+            f"(Test ekranı: http://{display_host}:{args.port}/docs)"
+        )
+        uvicorn.run("src.api.app:app", host=args.host, port=args.port, reload=False)
+        return
 
     if args.nobetci:
         watcher = YouthallWatcher(

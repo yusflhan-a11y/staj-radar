@@ -3,6 +3,7 @@ from typing import Optional
 from loguru import logger
 from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from src.config import settings
 from src.db.models import Base
@@ -29,7 +30,10 @@ def create_db_engine(database_url: Optional[str] = None) -> Engine:
     """
     url = database_url or settings.DATABASE_URL
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=connect_args, future=True)
+    kwargs = {"connect_args": connect_args, "future": True}
+    if url.startswith("sqlite") and ":memory:" in url:
+        kwargs["poolclass"] = StaticPool
+    return create_engine(url, **kwargs)
 
 
 engine = create_db_engine()

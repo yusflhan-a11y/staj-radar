@@ -22,10 +22,10 @@
   * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları 30 gün sergileyip sonra otomatik silme.
   * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
 * **Akıllı Tempo Nöbetçi (`YouthallWatcher`)**: Gündüz 5 dk, gece 30 dk aralıkla yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
+* **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
 
 ### Yol Haritası (Planlananlar)
 * Yeni platform scraper'ları (Toptalent, Microfon, Kariyer.net, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
-* Web ve mobil uygulama bağlantısı için REST API katmanı (`FastAPI`).
 
 ---
 
@@ -117,6 +117,12 @@ python3 main.py --kapananlar
 
 # Akıllı tempo nöbetçiyi başlat (gündüz 5 dk, gece 30 dk aralıkla yeni ilan yakalar):
 python3 main.py --nobetci
+
+# REST API sunucusunu başlat (tarayıcıda http://127.0.0.1:8000/docs):
+python3 main.py --api
+
+# Aynı Wi-Fi ağındaki telefon veya başka cihazdan erişmek için:
+python3 main.py --api --host 0.0.0.0
 
 # Otomatik regresyon testlerini çalıştır:
 python3 -m unittest discover -s tests -v

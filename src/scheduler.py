@@ -142,14 +142,25 @@ class YouthallWatcher:
 
         deactivated_missing = 0
         if scraper.last_scrape_completed and clean_jobs:
-            deactivated_missing = self.repo.mark_missing_as_inactive(
+            deactivated_result = self.repo.mark_missing_as_inactive(
                 "Youthall", [str(j.job_url) for j in clean_jobs]
             )
-            now = datetime.now()
-            self._last_full_sync = now
-            self._full_sync_retry_after = None
-            self._skipped_pipeline_urls.clear()
-            self.repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, now)
+            if deactivated_result is None:
+                # Güvenlik koruması tetiklendi -> tarama şüpheli/kısmi sayılır,
+                # 24 saat beklenmez ve 1 saat sonra yeniden denenir.
+                retry_at = datetime.now() + timedelta(minutes=self.full_sync_retry_minutes)
+                self._full_sync_retry_after = retry_at
+                logger.warning(
+                    "[Nöbetçi] Toplu pasifleme güvenlik koruması tetiklendiği için tam tarama "
+                    f"başarılı sayılmadı. {retry_at.strftime('%H:%M')} sonrası tekrar denenecek."
+                )
+            else:
+                deactivated_missing = deactivated_result
+                now = datetime.now()
+                self._last_full_sync = now
+                self._full_sync_retry_after = None
+                self._skipped_pipeline_urls.clear()
+                self.repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, now)
         else:
             retry_at = datetime.now() + timedelta(minutes=self.full_sync_retry_minutes)
             self._full_sync_retry_after = retry_at

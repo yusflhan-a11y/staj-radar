@@ -70,11 +70,11 @@ class TestRepositoryAndSafetyGuards(unittest.TestCase):
         self.repo.save_jobs(jobs)
         self.assertEqual(self.repo.count_jobs(active_only=True), 12)
 
-        # HTML kırılıp sadece 2 ilan geldiğini simüle et -> 10/12 (%83) pasiflenecekti -> ENGELLENMELİ
+        # HTML kırılıp sadece 2 ilan geldiğini simüle et -> 10/12 (%83) pasiflenecekti -> ENGELLENMELİ (None)
         deactivated = self.repo.mark_missing_as_inactive(
             "Youthall", ["https://example.com/jobs/1", "https://example.com/jobs/2"]
         )
-        self.assertEqual(deactivated, 0)
+        self.assertIsNone(deactivated)
         self.assertEqual(self.repo.count_jobs(active_only=True), 12)
 
         # Normal kapanma: 12 ilandan 2'si kalktı (%16 < %50) -> izin verilmeli
@@ -82,6 +82,33 @@ class TestRepositoryAndSafetyGuards(unittest.TestCase):
         deactivated_normal = self.repo.mark_missing_as_inactive("Youthall", remaining_10)
         self.assertEqual(deactivated_normal, 2)
         self.assertEqual(self.repo.count_jobs(active_only=True), 10)
+
+    def test_watcher_full_sync_guard_does_not_update_sync_timestamp(self) -> None:
+        """
+        12 aktif ilandan sadece 2'si ayrıştırıldığında güvenlik koruması tetiklenmeli,
+        son tam tarama zamanı güncellenmemeli ve 24 saat yerine 1 saat sonra yeniden denenmelidir.
+        """
+        jobs = JobPipeline().process([self._sample_job(i) for i in range(1, 13)])
+        self.repo.save_jobs(jobs)
+
+        watcher = YouthallWatcher(repository=self.repo, full_sync_retry_minutes=60)
+        only_two = [self._sample_job(1), self._sample_job(2)]
+
+        def fake_scrape(scraper_self):
+            scraper_self.last_scrape_completed = True
+            return only_two
+
+        with patch.object(YouthallScraper, "scrape", fake_scrape):
+            watcher.run_full_sync()
+
+        # Koruma 12 ilanı korudu ve senkronizasyon zamanı YAZILMADI
+        self.assertEqual(self.repo.count_jobs(active_only=True), 12)
+        self.assertIsNone(self.repo.get_sync_timestamp(FULL_SYNC_STATE_KEY))
+
+        # 5 dk sonra hemen tekrar saldırmamalı, 61 dk sonra tekrar tam tarama istemeli (24 saat beklememeli)
+        now = datetime.now()
+        self.assertFalse(watcher.needs_full_sync(now + timedelta(minutes=5)))
+        self.assertTrue(watcher.needs_full_sync(now + timedelta(minutes=61)))
 
     def test_silent_zero_parse_marks_scrape_incomplete(self) -> None:
         """HTTP 200 dönse bile 0 ilan ayrıştırılırsa tarama tamamlanmamış sayılmalı."""

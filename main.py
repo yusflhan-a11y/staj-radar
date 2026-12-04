@@ -196,8 +196,15 @@ def main() -> None:
 
     inserted, updated = repo.save_jobs(jobs)
     if is_full_scan and scraper.last_scrape_completed and jobs:
-        repo.mark_missing_as_inactive("Youthall", [str(j.job_url) for j in jobs])
-        repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, datetime.now())
+        deactivated_result = repo.mark_missing_as_inactive(
+            "Youthall", [str(j.job_url) for j in jobs]
+        )
+        if deactivated_result is not None:
+            repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, datetime.now())
+        else:
+            logger.warning(
+                "[Main] Güvenlik koruması tetiklendiği için son tam tarama zamanı güncellenmedi."
+            )
     elif is_full_scan and not scraper.last_scrape_completed:
         logger.warning(
             "[Main] Tam tarama yarım kaldığı için 'siteden kalktı' pasiflemesi güvenlik nedeniyle atlandı."

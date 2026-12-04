@@ -410,18 +410,22 @@ class JobRepository:
         max_deactivation_ratio: float = 0.5,
         min_active_for_guard: int = 10,
         force: bool = False,
-    ) -> int:
+    ) -> Optional[int]:
         """
         Bir sitenin TAM ve HATASIZ taraması yapıldığında, artık sitede görünmeyen
         eski aktif ilanları pasif (süresi doldu / yayından kalktı) olarak işaretler.
 
         Güvenlik koruması: Eğer veritabanında en az 10 aktif ilan varken tek bir tarama
         bunların %50'sinden fazlasını birden pasife çekmek istiyorsa (ör. site HTML yapısı
-        değişip eksik ilan döndürdüyse) işlemi durdurur ve uyarı basar.
+        değişip eksik ilan döndürdüyse) işlemi durdurur, uyarı basar ve None döndürür.
+
+        Dönüş:
+        - int (>= 0): Kontrol normal tamamlandı, pasif yapılan ilan sayısı.
+        - None: Güvenlik koruması tetiklendi, toplu pasifleme iptal edildi.
         """
         active_url_set: Set[str] = {str(u) for u in active_urls}
         if not active_url_set:
-            return 0
+            return None
 
         now = datetime.now()
         with self.session_factory() as session:
@@ -455,7 +459,7 @@ class JobRepository:
                     f"{would_deactivate} tanesi ({would_deactivate / current_active_total:.0%}) pasif yapılacaktı. "
                     "Site HTML yapısı değişmiş olabileceğinden toplu pasifleme iptal edildi!"
                 )
-                return 0
+                return None
 
             result = session.execute(
                 update(JobRecord)

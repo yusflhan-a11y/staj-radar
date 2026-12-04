@@ -10,6 +10,7 @@ from src.db.models import Base
 # Mevcut veritabanı tablolarına sonradan eklenen sütunları otomatik tamamlar
 _MIGRATION_COLUMNS = {
     "jobs": {
+        "all_locations": "TEXT",
         "full_description": "TEXT",
         "published_at": "VARCHAR(100)",
         "source_department": "VARCHAR(255)",

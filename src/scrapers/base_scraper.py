@@ -1,16 +1,20 @@
-
 from abc import ABC, abstractmethod
 from typing import List, Optional
+
 import httpx
 from loguru import logger
+
 from src.config import settings
 from src.models.job import RawJobListing
 
 
 class BaseScraper(ABC):
     """
-    Tüm site botlarının (Youthall, Microfon, Toptalent, Kariyer.net,
-    Eleman.net, LinkedIn, İŞKUR vb.) miras alacağı Patron Şablon (Soyut Sınıf).
+    Tüm site botlarının (Youthall, Microfon, Toptalent, Kariyer.net vb.)
+    miras alacağı temel soyut sınıf.
+
+    Tek bir httpx.Client örneğini (bağlantı havuzlaması / keep-alive) yeniden
+    kullanarak her sayfa isteğinde baştan TCP/TLS bağlantısı açma maliyetini ortadan kaldırır.
     """
 
     def __init__(self, platform_name: str, base_url: str):
@@ -20,6 +24,29 @@ class BaseScraper(ABC):
             "User-Agent": settings.USER_AGENT,
             "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
         }
+        self._client: Optional[httpx.Client] = None
+
+    def _get_client(self) -> httpx.Client:
+        """Paylaşılan HTTP istemcisini döndürür; kapalıysa veya yoksa yenisini açar."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.Client(
+                headers=self.headers,
+                timeout=settings.REQUEST_TIMEOUT,
+                follow_redirects=True,
+            )
+        return self._client
+
+    def close(self) -> None:
+        """Açık olan HTTP bağlantı havuzunu güvenle kapatır."""
+        if self._client is not None and not self._client.is_closed:
+            self._client.close()
+
+    def __enter__(self) -> "BaseScraper":
+        self._get_client()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
     def fetch_page(self, url: str) -> Optional[str]:
         """
@@ -28,15 +55,13 @@ class BaseScraper(ABC):
         """
         logger.info(f"[{self.platform_name}] Sayfaya bağlanılıyor: {url}")
         try:
-            with httpx.Client(
-                headers=self.headers,
-                timeout=settings.REQUEST_TIMEOUT,
-                follow_redirects=True,
-            ) as client:
-                response = client.get(url)
-                response.raise_for_status()
-                logger.success(f"[{self.platform_name}] Sayfa başarıyla indirildi ({response.status_code})")
-                return response.text
+            client = self._get_client()
+            response = client.get(url)
+            response.raise_for_status()
+            logger.success(
+                f"[{self.platform_name}] Sayfa başarıyla indirildi ({response.status_code})"
+            )
+            return response.text
         except httpx.HTTPStatusError as e:
             logger.error(f"[{self.platform_name}] HTTP Hatası ({e.response.status_code}): {url}")
         except httpx.RequestError as e:

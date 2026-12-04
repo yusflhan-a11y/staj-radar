@@ -14,7 +14,11 @@ class RawJobListing(BaseModel):
     job_url: HttpUrl = Field(..., description="Orijinal başvuru adresi")
 
     # 2. Lokasyon ve Çalışma Şekli
-    location: Optional[str] = Field(None, description="Şehir / Lokasyon")
+    location: Optional[str] = Field(None, description="İlanda görünen kısa şehir / lokasyon bilgisi")
+    all_locations: List[str] = Field(
+        default_factory=list,
+        description="Arka planda şehir filtresi için ilanın kapsadığı tüm şehirler",
+    )
     work_model: Optional[str] = Field(None, description="Uzaktan / Hibrit / Ofiste")
     job_type: Optional[str] = Field(None, description="İlan türü ve tecrübe seviyesi (Staj, Yeni Mezun vb.)")
 

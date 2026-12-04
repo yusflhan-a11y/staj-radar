@@ -120,10 +120,13 @@ class YouthallScraper(BaseScraper):
         return {}
 
     @staticmethod
-    def _split_locations_and_work_models(raw_tokens: List[str]) -> Tuple[Optional[str], Optional[str]]:
+    def _split_locations_and_work_models(
+        raw_tokens: List[str],
+    ) -> Tuple[Optional[str], List[str], Optional[str]]:
         """
         Lokasyon listesindeki şehir adlarını ve çalışma şekillerini (Hibrit/Ofiste/Uzaktan)
-        birbirinden ayırıp düzenli metinlere çevirir.
+        birbirinden ayırır.
+        Dönüş: (gorunen_kisa_lokasyon, tum_sehirler_listesi, calisma_sekli)
         """
         cities: List[str] = []
         work_models: List[str] = []
@@ -158,7 +161,7 @@ class YouthallScraper(BaseScraper):
             # Hem Hibrit hem diğerleri yazıyorsa temiz şekilde birleştir
             work_model_str = " / ".join(work_models)
 
-        return location_str, work_model_str
+        return location_str, cities, work_model_str
 
     def _parse_row(self, row: Tag) -> Optional[RawJobListing]:
         """Tek bir ilan satırını (.jobs-row) RawJobListing modeline çevirir."""
@@ -202,6 +205,8 @@ class YouthallScraper(BaseScraper):
                 else:
                     location = text
 
+        row_cities = [location.rstrip(" +").strip()] if location else []
+
         try:
             return RawJobListing(
                 title=title,
@@ -209,6 +214,7 @@ class YouthallScraper(BaseScraper):
                 company_logo_url=company_logo_url,
                 job_url=job_url,
                 location=location,
+                all_locations=row_cities,
                 work_model=work_model,
                 job_type=job_type,
                 short_summary=short_summary,
@@ -265,7 +271,9 @@ class YouthallScraper(BaseScraper):
                     if city:
                         raw_location_tokens.append(str(city))
 
-        detail_location, detail_work_model = self._split_locations_and_work_models(raw_location_tokens)
+        detail_location, detail_all_locations, detail_work_model = self._split_locations_and_work_models(
+            raw_location_tokens
+        )
         if not detail_work_model and jsonld.get("jobLocationType") == "TELECOMMUTE":
             detail_work_model = "Uzaktan"
 
@@ -300,6 +308,7 @@ class YouthallScraper(BaseScraper):
         return job.model_copy(
             update={
                 "location": detail_location or job.location,
+                "all_locations": detail_all_locations or job.all_locations,
                 "work_model": detail_work_model or job.work_model,
                 "job_type": detail_job_type or job.job_type,
                 "short_summary": clean_short_summary,
@@ -332,77 +341,91 @@ class YouthallScraper(BaseScraper):
         all_listings: List[RawJobListing] = []
         seen_urls: set[str] = set()
         self.last_scrape_completed = False
-        had_fetch_error = False
+        had_fetch_or_parse_error = False
 
         current_url: Optional[str] = self.start_url
         page_num = 1
 
-        while current_url:
-            if self.max_pages is not None and page_num > self.max_pages:
-                break
+        try:
+            while current_url:
+                if self.max_pages is not None and page_num > self.max_pages:
+                    break
 
-            logger.info(f"[{self.platform_name}] Sayfa {page_num} taranıyor...")
-            html = self.fetch_page(current_url)
-            if not html:
-                had_fetch_error = True
-                logger.warning(
-                    f"[{self.platform_name}] Sayfa {page_num} indirilemedi; tarama kısmi kaldı."
-                )
-                break
-
-            page_listings, next_url = self._parse_page(html)
-            added_count = 0
-            for job in page_listings:
-                url_key = str(job.job_url)
-                if url_key not in seen_urls:
-                    seen_urls.add(url_key)
-                    all_listings.append(job)
-                    added_count += 1
-
-            logger.info(
-                f"[{self.platform_name}] Sayfa {page_num} tamamlandı: "
-                f"{added_count} yeni ilan eklendi (toplam: {len(all_listings)})."
-            )
-
-            current_url = next_url
-            page_num += 1
-
-            if current_url and (self.max_pages is None or page_num <= self.max_pages):
-                time.sleep(self.delay_seconds)
-
-        # Yalnızca hiçbir sayfa hatası yaşanmadıysa ve en az 1 sayfa okunduysa tarama eksiksiz sayılır
-        self.last_scrape_completed = (not had_fetch_error) and (page_num > 1)
-
-        if self.known_urls is not None:
-            new_listings = [job for job in all_listings if str(job.job_url) not in self.known_urls]
-            skipped = len(all_listings) - len(new_listings)
-            logger.info(
-                f"[{self.platform_name}] Hızlı kontrol: {len(new_listings)} yepyeni ilan bulundu "
-                f"({skipped} kayıtlı ilan atlandı)."
-            )
-            all_listings = new_listings
-
-        if self.fetch_details and all_listings:
-            logger.info(
-                f"[{self.platform_name}] {len(all_listings)} ilanın detay sayfaları okunuyor..."
-            )
-            enriched: List[RawJobListing] = []
-            for idx, job in enumerate(all_listings, start=1):
-                detail_html = self.fetch_page(str(job.job_url))
-                if detail_html:
-                    enriched.append(self._parse_detail_page(detail_html, job))
-                else:
-                    enriched.append(job)
-
-                if idx % 10 == 0 or idx == len(all_listings):
-                    logger.info(
-                        f"[{self.platform_name}] Detay tarama ilerlemesi: {idx}/{len(all_listings)}"
+                logger.info(f"[{self.platform_name}] Sayfa {page_num} taranıyor...")
+                html = self.fetch_page(current_url)
+                if not html:
+                    had_fetch_or_parse_error = True
+                    logger.warning(
+                        f"[{self.platform_name}] Sayfa {page_num} indirilemedi; tarama kısmi kaldı."
                     )
+                    break
 
-                if idx < len(all_listings) and self.detail_delay_seconds > 0:
-                    time.sleep(self.detail_delay_seconds)
+                page_listings, next_url = self._parse_page(html)
+                if not page_listings:
+                    had_fetch_or_parse_error = True
+                    logger.warning(
+                        f"[{self.platform_name}] Sayfa {page_num} indirildi fakat 0 ilan ayrıştırıldı "
+                        "(site HTML yapısı değişmiş olabilir); tarama güvenli şekilde kısmi işaretlendi."
+                    )
+                    break
 
-            all_listings = enriched
+                added_count = 0
+                for job in page_listings:
+                    url_key = str(job.job_url)
+                    if url_key not in seen_urls:
+                        seen_urls.add(url_key)
+                        all_listings.append(job)
+                        added_count += 1
+
+                logger.info(
+                    f"[{self.platform_name}] Sayfa {page_num} tamamlandı: "
+                    f"{added_count} yeni ilan eklendi (toplam: {len(all_listings)})."
+                )
+
+                current_url = next_url
+                page_num += 1
+
+                if current_url and (self.max_pages is None or page_num <= self.max_pages):
+                    time.sleep(self.delay_seconds)
+
+            # Yalnızca hiçbir indirme/ayrıştırma hatası yaşanmadıysa ve en az 1 ilan okunduysa
+            # tarama eksiksiz sayılır.
+            self.last_scrape_completed = (not had_fetch_or_parse_error) and len(all_listings) > 0
+
+            if self.known_urls is not None:
+                new_listings = [
+                    job for job in all_listings if str(job.job_url) not in self.known_urls
+                ]
+                skipped = len(all_listings) - len(new_listings)
+                logger.info(
+                    f"[{self.platform_name}] Hızlı kontrol: {len(new_listings)} yepyeni ilan bulundu "
+                    f"({skipped} kayıtlı ilan atlandı)."
+                )
+                all_listings = new_listings
+
+            if self.fetch_details and all_listings:
+                logger.info(
+                    f"[{self.platform_name}] {len(all_listings)} ilanın detay sayfaları okunuyor..."
+                )
+                enriched: List[RawJobListing] = []
+                for idx, job in enumerate(all_listings, start=1):
+                    detail_html = self.fetch_page(str(job.job_url))
+                    if detail_html:
+                        enriched.append(self._parse_detail_page(detail_html, job))
+                    else:
+                        enriched.append(job)
+
+                    if idx % 10 == 0 or idx == len(all_listings):
+                        logger.info(
+                            f"[{self.platform_name}] Detay tarama ilerlemesi: {idx}/{len(all_listings)}"
+                        )
+
+                    if idx < len(all_listings) and self.detail_delay_seconds > 0:
+                        time.sleep(self.detail_delay_seconds)
+
+                all_listings = enriched
+        finally:
+            self.close()
 
         logger.success(
             f"[{self.platform_name}] Tarama bitti! Toplam {len(all_listings)} benzersiz ilan toplandı."

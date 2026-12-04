@@ -27,6 +27,7 @@ class JobRecord(Base):
 
     # 2. Lokasyon ve Çalışma Şekli
     location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    all_locations: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     work_model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     job_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 

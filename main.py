@@ -92,6 +92,30 @@ def main() -> None:
         help="Belirli bir bölüm kategorisindeki ilanları filtrele",
     )
     parser.add_argument(
+        "--sehir",
+        type=str,
+        default=None,
+        help="Şehre göre filtrele (ör. İstanbul, İzmir)",
+    )
+    parser.add_argument(
+        "--calisma",
+        type=str,
+        default=None,
+        help="Çalışma şekline göre filtrele (Hibrit, Uzaktan, Ofiste)",
+    )
+    parser.add_argument(
+        "--tur",
+        type=str,
+        default=None,
+        help="İlan türüne göre filtrele (Stajyer, Tam Zamanlı vb.)",
+    )
+    parser.add_argument(
+        "--ara",
+        type=str,
+        default=None,
+        help="Başlık, şirket veya özette kelime ara",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=15,
@@ -115,21 +139,29 @@ def main() -> None:
         return
 
     if args.kapananlar:
-        expired_jobs = repo.get_recently_expired_jobs(
+        expired_jobs, total_expired = repo.search_recently_expired_jobs(
             days=30,
             department_category=args.kategori,
-            limit=max(args.limit, 100),
+            city=args.sehir,
+            work_model=args.calisma,
+            job_type=args.tur,
+            search=args.ara,
+            limit=args.limit,
         )
-        print(f"\nSon 30 günde kapanan ilan sayısı: {len(expired_jobs)}\n")
+        print(f"\nSon 30 günde kapanan eşleşen ilan sayısı: {total_expired}\n")
         print_jobs(expired_jobs, limit=args.limit)
         return
 
     if args.liste:
         active_only = not args.tumu
-        saved_jobs = repo.get_jobs(
+        saved_jobs, total_matched = repo.search_jobs(
             department_category=args.kategori,
+            city=args.sehir,
+            work_model=args.calisma,
+            job_type=args.tur,
+            search=args.ara,
             active_only=active_only,
-            limit=max(args.limit, 100),
+            limit=args.limit,
         )
         active_count = repo.count_jobs(active_only=True)
         passive_count = repo.count_jobs(active_only=False)
@@ -137,11 +169,11 @@ def main() -> None:
             f"\nVeritabanı durumu: {active_count} aktif ilan, "
             f"{passive_count} son 30 günde kapanan ilan."
         )
-        if args.kategori:
-            scope = "aktif" if active_only else "tüm"
-            print(f"Filtre: '{args.kategori}' ({scope}) -> {len(saved_jobs)} ilan bulundu.\n")
+        has_filter = any([args.kategori, args.sehir, args.calisma, args.tur, args.ara])
+        if has_filter:
+            print(f"Filtre sonucu: toplam {total_matched} eşleşen ilan bulundu.\n")
         else:
-            print("\nAktif İlanların Kategori Dağılımı:")
+            print("\nBölümlere Göre Aktif İlan Sayıları (çoklu bölüm dahil):")
             for cat, count in repo.category_summary(active_only=active_only):
                 print(f"  • {cat}: {count}")
             print()

@@ -46,11 +46,34 @@ def clean_listing(job: RawJobListing) -> RawJobListing:
     Bir RawJobListing kaydının tüm metin alanlarını temizleyip yeni kopya döner.
     İlan sahibinin girmediği veya sitede bulunmayan tüm metin alanlarına 'Bilinmiyor' yazar.
     """
+    cleaned_location = normalize_location(job.location) or MISSING_VALUE_LABEL
+
+    cleaned_all_locations = []
+    seen_loc = set()
+    for city in job.all_locations:
+        c = clean_text(city)
+        if c:
+            c = re.sub(r"\s*\+$", "", c).strip()
+            key = c.lower()
+            if c and key not in seen_loc and key not in ("bilinmiyor", "belirtilmemiş"):
+                seen_loc.add(key)
+                cleaned_all_locations.append(c)
+
+    if not cleaned_all_locations and cleaned_location != MISSING_VALUE_LABEL:
+        # "İstanbul, Kocaeli" gibi tek-iki şehirli kayıtları parçala, "(Çoklu Şehir)" ekini ayıkla
+        base_loc = re.sub(r"\s*\([^)]*\)$", "", cleaned_location).strip()
+        for part in base_loc.split(","):
+            c = part.strip()
+            if c and c.lower() not in seen_loc:
+                seen_loc.add(c.lower())
+                cleaned_all_locations.append(c)
+
     return job.model_copy(
         update={
             "title": clean_text(job.title) or job.title,
             "company_name": clean_text(job.company_name) or job.company_name,
-            "location": normalize_location(job.location) or MISSING_VALUE_LABEL,
+            "location": cleaned_location,
+            "all_locations": cleaned_all_locations,
             "work_model": clean_text(job.work_model) or MISSING_VALUE_LABEL,
             "job_type": clean_text(job.job_type) or MISSING_VALUE_LABEL,
             "short_summary": clean_text(job.short_summary) or MISSING_VALUE_LABEL,

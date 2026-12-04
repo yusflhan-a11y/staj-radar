@@ -10,16 +10,22 @@
 
 ---
 
-##  Mimari ve Öne Çıkan Özellikler
+##  Mimari ve Mevcut Özellikler
 
-* **Modüler Scraper Mimarisi (`BaseScraper`)**: Yeni platformların (Toptalent vb.) sisteme kolayca entegre edilmesini sağlayan genişletilebilir yapı.
-* **Tip Güvenliği ve Doğrulama (`Pydantic v2`)**: Sitelere erişilerek çekilen verilerin standart kalıplardan geçirilerek doğrulanması.
-* **Dinamik İçerik ve Anti-Bot Desteği (`Playwright` & `Stealth`)**: Sonsuz kaydırma (infinite scroll) ve bot koruma sistemlerine takılmayan tarayıcı otomasyonu.
-* **ETL Pipeline (Temizleme & Tekilleştirme)**:
-  * HTML etiketlerini ve gereksiz karakterleri temizleme.
+* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **Youthall** tam entegre çalışmaktadır.
+* **Tip Güvenliği ve Doğrulama (`Pydantic v2`)**: Sitelere erişilerek çekilen verilerin standart kalıplardan (`RawJobListing`) geçirilerek doğrulanması.
+* **ETL Pipeline (Temizleme, Tekilleştirme & Çoklu Bölüm Ayrımı)**:
+  * HTML etiketlerini ve gereksiz karakterleri temizleme; eksik metin alanlarına otomatik `Bilinmiyor` yazma.
   * Mükerrer (duplicate) ilanları otomatik engelleme.
-  * İlan açıklamalarından ilgili üniversite bölümünü (Bilgisayar Müh., Endüstri Müh., Pazarlama vb.) otomatik tespit etme.
-* **Kalıcı Depolama (`PostgreSQL` & `SQLAlchemy 2.0 ORM`)**: Güvenli `UPSERT` işlemleriyle güncel tutulan veri havuzu.
+  * İlan başlığı, departman ve tam açıklamadan ilgili üniversite bölümlerini (11 kategori + arka planda çoklu bölüm filtresi) otomatik tespit etme.
+* **Kalıcı Depolama (`SQLAlchemy 2.0 ORM` — Varsayılan `SQLite`, `PostgreSQL` Uyumlu)**:
+  * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları 30 gün sergileyip sonra otomatik silme.
+  * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
+* **Akıllı Tempo Nöbetçi (`YouthallWatcher`)**: Gündüz 5 dk, gece 30 dk aralıkla yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
+
+### Yol Haritası (Planlananlar)
+* Yeni platform scraper'ları (Toptalent, Microfon, Kariyer.net, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
+* Web ve mobil uygulama bağlantısı için REST API katmanı (`FastAPI`).
 
 ---
 
@@ -33,19 +39,20 @@
 | 2 | **Şirket Adı** (`company_name`) | İlanı açan şirket | *(Zorunlu)* |
 | 3 | **Başvuru Linki** (`job_url`) | Orijinal başvuru sayfası | *(Zorunlu)* |
 | 4 | **Şirket Logosu** (`company_logo_url`) | Şirket logosunun resim adresi | Boş kalır |
-| 5 | **Şehir / Lokasyon** (`location`) | İstanbul, Ankara, Tüm Türkiye vb. | `Bilinmiyor` |
-| 6 | **Çalışma Şekli** (`work_model`) | Ofiste, Hibrit, Uzaktan | `Bilinmiyor` |
-| 7 | **İlan Türü** (`job_type`) | Stajyer, Tam Zamanlı, Yarı Zamanlı, Gönüllü vb. | `Bilinmiyor` |
-| 8 | **Kısa Özet** (`short_summary`) | İlan kartında görünecek 1–2 cümlelik özet | `Bilinmiyor` |
-| 9 | **Tam Açıklama** (`full_description`) | Detay sayfasındaki tüm ilan metni | `Bilinmiyor` |
-| 10 | **Yayınlanma Tarihi** (`published_at`) | İlanın siteye eklendiği tarih | `Bilinmiyor` |
-| 11 | **Son Başvuru Tarihi** (`application_deadline`) | Başvuruların kapanacağı tarih | `Bilinmiyor` |
-| 12 | **Kaynak Departman** (`source_department`) | Sitenin kendi yazdığı departman etiketi | `Bilinmiyor` |
-| 13 | **Görünen Bölüm** (`department_category`) | İlan kartında görünen ana bölüm etiketi | `Genel / Çok Disiplinli` |
-| 14 | **Uygun Tüm Bölümler** (`eligible_departments`) | Arka planda filtreleme için uygun tüm bölümler | `Genel / Çok Disiplinli` |
-| 15 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği site (ör. `Youthall`) | *(Zorunlu)* |
-| 16 | **Durum** (`is_active`) | Başvuruya açık mı (`Aktif`) yoksa süresi doldu mu (`Pasif`) | *(Otomatik)* |
-| 17 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
+| 5 | **Şehir / Lokasyon** (`location`) | İlanda görünen kısa konum (İstanbul, Tüm Türkiye vb.) | `Bilinmiyor` |
+| 6 | **Tüm Şehirler** (`all_locations`) | Arka planda şehir filtresi için tüm şehir listesi | Boş kalır |
+| 7 | **Çalışma Şekli** (`work_model`) | Ofiste, Hibrit, Uzaktan | `Bilinmiyor` |
+| 8 | **İlan Türü** (`job_type`) | Stajyer, Tam Zamanlı, Yarı Zamanlı, Gönüllü vb. | `Bilinmiyor` |
+| 9 | **Kısa Özet** (`short_summary`) | İlan kartında görünecek 1–2 cümlelik özet | `Bilinmiyor` |
+| 10 | **Tam Açıklama** (`full_description`) | Detay sayfasındaki tüm ilan metni | `Bilinmiyor` |
+| 11 | **Yayınlanma Tarihi** (`published_at`) | İlanın siteye eklendiği tarih | `Bilinmiyor` |
+| 12 | **Son Başvuru Tarihi** (`application_deadline`) | Başvuruların kapanacağı tarih | `Bilinmiyor` |
+| 13 | **Kaynak Departman** (`source_department`) | Sitenin kendi yazdığı departman etiketi | `Bilinmiyor` |
+| 14 | **Görünen Bölüm** (`department_category`) | İlan kartında görünen ana bölüm etiketi | `Genel / Çok Disiplinli` |
+| 15 | **Uygun Tüm Bölümler** (`eligible_departments`) | Arka planda filtreleme için uygun tüm bölümler | `Genel / Çok Disiplinli` |
+| 16 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği site (ör. `Youthall`) | *(Zorunlu)* |
+| 17 | **Durum** (`is_active`) | Başvuruya açık mı (`Aktif`) yoksa süresi doldu mu (`Pasif`) | *(Otomatik)* |
+| 18 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
 
 ---
 
@@ -110,6 +117,9 @@ python3 main.py --kapananlar
 
 # Akıllı tempo nöbetçiyi başlat (gündüz 5 dk, gece 30 dk aralıkla yeni ilan yakalar):
 python3 main.py --nobetci
+
+# Otomatik regresyon testlerini çalıştır:
+python3 -m unittest discover -s tests -v
 ```
 
 ---

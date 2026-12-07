@@ -19,6 +19,8 @@ _MIGRATION_COLUMNS = {
         "deadline_date": "DATE",
         "is_active": "BOOLEAN NOT NULL DEFAULT TRUE",
         "expired_at": "DATETIME",
+        "dedup_key": "VARCHAR(512)",
+        "alternate_urls": "TEXT",
     }
 }
 

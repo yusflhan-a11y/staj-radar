@@ -1,7 +1,16 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from src.db.repository import parse_alternate_urls
+
+
+class AlternateSource(BaseModel):
+    """Aynı ilanın çapraz platform tekilleştirme sonrası birleştirilen alternatif kaynağı."""
+
+    platform: str
+    url: str
 
 
 class JobSummaryResponse(BaseModel):
@@ -25,9 +34,32 @@ class JobSummaryResponse(BaseModel):
     application_deadline: Optional[str] = None
     department_category: Optional[str] = None
     source_platform: str
+    alternate_sources: List[AlternateSource] = Field(default_factory=list)
     is_active: bool
     expired_at: Optional[datetime] = None
     scraped_at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _populate_alternate_sources(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "alternate_sources" not in data and "alternate_urls" in data:
+                return {
+                    **data,
+                    "alternate_sources": parse_alternate_urls(data.get("alternate_urls")),
+                }
+            return data
+        if hasattr(data, "alternate_urls"):
+            result = {
+                field: getattr(data, field)
+                for field in cls.model_fields
+                if field != "alternate_sources" and hasattr(data, field)
+            }
+            result["alternate_sources"] = parse_alternate_urls(
+                getattr(data, "alternate_urls", None)
+            )
+            return result
+        return data
 
 
 class JobDetailResponse(JobSummaryResponse):
@@ -60,6 +92,16 @@ class CategoriesResponse(BaseModel):
 
     total_active_jobs: int
     categories: List[CategoryItem]
+
+
+class FilterOptionsResponse(BaseModel):
+    """Arayüzün filtre seçeneklerini dinamik olarak doldurabileceği canlı özet."""
+
+    platforms: List[CategoryItem]
+    cities: List[str]
+    work_models: List[str]
+    job_types: List[str]
+    sort_options: List[str]
 
 
 class HealthResponse(BaseModel):

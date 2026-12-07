@@ -1,17 +1,87 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+import json
 import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from loguru import logger
-from sqlalchemy import delete, func, literal, or_, select, update
+from sqlalchemy import case, delete, func, literal, or_, select, update
 from sqlalchemy.orm import sessionmaker
 
 from src.db.models import JobRecord, SyncState
 from src.db.session import SessionLocal
 from src.models.job import RawJobListing
+from src.pipeline.deduplicator import (
+    are_fuzzy_duplicate,
+    build_dedup_key,
+    normalize_company_name,
+)
 
 _PLACEHOLDER_VALUES = {"bilinmiyor", "belirtilmemiş"}
+
+ACTIVE_SORT_OPTIONS: Tuple[str, ...] = ("newest", "deadline_asc", "deadline_desc", "company_asc")
+EXPIRED_SORT_OPTIONS: Tuple[str, ...] = (
+    "expired_desc",
+    "deadline_desc",
+    "deadline_asc",
+    "company_asc",
+)
+
+
+def parse_alternate_urls(raw: Optional[str]) -> List[Dict[str, str]]:
+    """Veritabanındaki JSON alternate_urls metnini güvenli şekilde listeye çevirir."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    items: List[Dict[str, str]] = []
+    seen_urls: Set[str] = set()
+    for entry in parsed:
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url") or "").strip()
+        platform = str(entry.get("platform") or "").strip()
+        if url and platform and url not in seen_urls:
+            seen_urls.add(url)
+            items.append({"platform": platform, "url": url})
+    return items
+
+
+def _serialize_alternate_urls(items: List[Dict[str, str]]) -> Optional[str]:
+    if not items:
+        return None
+    return json.dumps(items, ensure_ascii=False)
+
+
+def _merge_alternate_source(raw: Optional[str], platform: str, url: str) -> Optional[str]:
+    items = parse_alternate_urls(raw)
+    clean_url = url.strip()
+    clean_platform = platform.strip()
+    if clean_url and clean_platform and all(it["url"] != clean_url for it in items):
+        items.append({"platform": clean_platform, "url": clean_url})
+    return _serialize_alternate_urls(items)
+
+
+def _merge_csv_tokens(primary: Optional[str], secondary: Optional[str]) -> Optional[str]:
+    """Virgülle ayrılmış iki değer listesini sıra koruyarak tekilleştirip birleştirir."""
+    tokens: List[str] = []
+    seen_lower: Set[str] = set()
+    for src in (primary, secondary):
+        if not src or not _has_real_value(src):
+            continue
+        for part in src.split(","):
+            cleaned = part.strip()
+            if not cleaned:
+                continue
+            low = _turkish_lower(cleaned)
+            if low not in seen_lower:
+                seen_lower.add(low)
+                tokens.append(cleaned)
+    return ", ".join(tokens) if tokens else _prefer_richer(primary, secondary)
 
 
 def _has_real_value(value: Optional[str]) -> bool:
@@ -200,25 +270,164 @@ class JobRepository:
         active_only: bool = False,
     ) -> Set[str]:
         """
-        Veritabanında kayıtlı olan ilan linklerini döndürür.
-        active_only=True verildiğinde sadece aktif ilanların linkleri döner;
-        böylece pasife düşmüş ama sitede yeniden açılan ilanlar tekrar yakalanabilir.
+        Veritabanında kayıtlı olan ilan linklerini (çapraz platformla birleştirilmiş
+        alternatif linkler dahil) döndürür.
+        active_only=True verildiğinde sadece aktif ilanların linkleri döner.
         """
         with self.session_factory() as session:
-            stmt = select(JobRecord.job_url)
-            if source_platform:
-                stmt = stmt.where(JobRecord.source_platform == source_platform)
+            stmt = select(
+                JobRecord.source_platform,
+                JobRecord.job_url,
+                JobRecord.alternate_urls,
+            )
             if active_only:
                 stmt = stmt.where(JobRecord.is_active.is_(True))
-            return set(session.scalars(stmt).all())
+            rows = session.execute(stmt).all()
+
+        urls: Set[str] = set()
+        for primary_platform, primary_url, alt_raw in rows:
+            if source_platform is None or primary_platform == source_platform:
+                urls.add(primary_url)
+            for alt in parse_alternate_urls(alt_raw):
+                if source_platform is None or alt.get("platform") == source_platform:
+                    urls.add(alt["url"])
+        return urls
+
+    @staticmethod
+    def _merge_payload_into_record(
+        record: JobRecord,
+        *,
+        title: str,
+        company_name: str,
+        logo_str: Optional[str],
+        url_str: str,
+        location: Optional[str],
+        all_locations_str: Optional[str],
+        work_model: Optional[str],
+        job_type: Optional[str],
+        short_summary: Optional[str],
+        full_description: Optional[str],
+        published_at: Optional[str],
+        application_deadline: Optional[str],
+        parsed_deadline: Optional[date],
+        source_department: Optional[str],
+        department_category: Optional[str],
+        eligible_str: Optional[str],
+        source_platform: str,
+        scraped_at: datetime,
+        dedup_key: str,
+        now: datetime,
+        today: date,
+    ) -> bool:
+        """
+        Gelen bir ilanı mevcut JobRecord satırıyla veri kaybı olmadan birleştirir.
+        Çapraz platform eşleşmesinde birincil platform/URL korunur, yeni kaynak alternate_urls'e eklenir.
+        Dönüş: True ise çapraz platform birleştirmesi yapılmıştır.
+        """
+        is_cross_platform = record.job_url != url_str
+        had_full_desc = _has_real_value(record.full_description)
+        has_new_full_desc = _has_real_value(full_description)
+
+        if not is_cross_platform or (has_new_full_desc and not had_full_desc):
+            record.title = title
+            record.company_name = company_name
+
+        record.company_logo_url = record.company_logo_url or logo_str if is_cross_platform else (logo_str or record.company_logo_url)
+        record.work_model = _prefer_richer(work_model, record.work_model)
+        record.job_type = _prefer_richer(job_type, record.job_type)
+        record.full_description = _prefer_richer(full_description, record.full_description)
+        record.published_at = _prefer_richer(published_at, record.published_at)
+        record.source_department = _prefer_richer(source_department, record.source_department)
+
+        if is_cross_platform:
+            record.all_locations = _merge_csv_tokens(record.all_locations, all_locations_str)
+            record.eligible_departments = _merge_csv_tokens(
+                record.eligible_departments, eligible_str
+            )
+            if has_new_full_desc and not had_full_desc:
+                record.location = _prefer_richer(location, record.location)
+                record.short_summary = _prefer_richer(short_summary, record.short_summary)
+                record.department_category = department_category or record.department_category
+            else:
+                record.location = _prefer_richer(record.location, location)
+                record.short_summary = _prefer_richer(record.short_summary, short_summary)
+                if (
+                    record.department_category in (None, "", "Genel / Çok Disiplinli")
+                    and department_category
+                ):
+                    record.department_category = department_category
+        elif has_new_full_desc or not had_full_desc:
+            record.location = _prefer_richer(location, record.location)
+            record.all_locations = _prefer_richer(all_locations_str, record.all_locations)
+            record.short_summary = _prefer_richer(short_summary, record.short_summary)
+            record.department_category = department_category or record.department_category
+            record.eligible_departments = eligible_str or record.eligible_departments
+        else:
+            record.location = _prefer_richer(record.location, location)
+            record.all_locations = _prefer_richer(record.all_locations, all_locations_str)
+
+        effective_deadline_str = _prefer_richer(application_deadline, record.application_deadline)
+        effective_deadline_date = parsed_deadline or record.deadline_date
+        effective_is_active = (
+            effective_deadline_date is None or effective_deadline_date >= today
+        )
+        record.application_deadline = effective_deadline_str
+        record.deadline_date = effective_deadline_date
+        record.dedup_key = record.dedup_key or dedup_key
+
+        if is_cross_platform:
+            record.alternate_urls = _merge_alternate_source(
+                record.alternate_urls, source_platform, url_str
+            )
+        else:
+            record.source_platform = source_platform
+
+        record.is_active = effective_is_active
+        if effective_is_active:
+            record.expired_at = None
+        elif record.expired_at is None:
+            record.expired_at = (
+                datetime.combine(effective_deadline_date, datetime.min.time())
+                if effective_deadline_date
+                else now
+            )
+        record.scraped_at = max(record.scraped_at, scraped_at) if record.scraped_at else scraped_at
+        record.updated_at = now
+        return is_cross_platform
+
+    @staticmethod
+    def _find_matching_record(
+        *,
+        url_str: str,
+        company_name: str,
+        title: str,
+        job_dedup_key: str,
+        norm_company: str,
+        by_url: Dict[str, JobRecord],
+        by_alt_url: Dict[str, JobRecord],
+        by_dedup_key: Dict[str, JobRecord],
+        by_norm_company: Dict[str, List[JobRecord]],
+    ) -> Optional[JobRecord]:
+        if url_str in by_url:
+            return by_url[url_str]
+        if url_str in by_alt_url:
+            return by_alt_url[url_str]
+        if job_dedup_key in by_dedup_key:
+            return by_dedup_key[job_dedup_key]
+        for candidate in by_norm_company.get(norm_company, []):
+            if are_fuzzy_duplicate(
+                company_name, title, candidate.company_name, candidate.title
+            ):
+                return candidate
+        return None
 
     def save_jobs(self, jobs: List[RawJobListing]) -> Tuple[int, int]:
         """
         İlan listesini veritabanına kaydeder:
-        - Linki veritabanında yoksa yeni satır olarak ekler (INSERT)
-        - Linki zaten kayıtlıysa bilgilerini günceller (UPDATE); geçici bir detay hatası
-          veya --hizli tarama sırasında mevcut dolu alanları (full_description, all_locations vb.) ezmez.
-        - Son başvuru tarihine göre aktif/pasif durumunu otomatik belirler.
+        - Aynı URL varsa günceller (UPDATE); sığ taramalarda mevcut dolu alanları ezmez.
+        - Farklı siteden aynı şirketin aynı ilanı gelirse (çapraz platform mükerrer),
+          yeni satır açmaz; tek bir ana ilanda birleştirip diğer kaynağı alternate_urls'e ekler.
+        - Yeni ilanları INSERT eder ve son başvuru tarihine göre aktif/pasif belirler.
 
         Dönüş: (yeni_eklenen_sayisi, guncellenen_sayisi)
         """
@@ -227,16 +436,23 @@ class JobRepository:
 
         inserted = 0
         updated = 0
-        urls = [str(job.job_url) for job in jobs]
         today = date.today()
 
         with self.session_factory() as session:
-            existing_records = session.scalars(
-                select(JobRecord).where(JobRecord.job_url.in_(urls))
-            ).all()
-            existing_by_url: Dict[str, JobRecord] = {
-                record.job_url: record for record in existing_records
-            }
+            existing_records = list(session.scalars(select(JobRecord)).all())
+            by_url: Dict[str, JobRecord] = {}
+            by_alt_url: Dict[str, JobRecord] = {}
+            by_dedup_key: Dict[str, JobRecord] = {}
+            by_norm_company: Dict[str, List[JobRecord]] = defaultdict(list)
+
+            for rec in existing_records:
+                if not rec.dedup_key:
+                    rec.dedup_key = build_dedup_key(rec.company_name, rec.title)
+                by_url[rec.job_url] = rec
+                by_dedup_key.setdefault(rec.dedup_key, rec)
+                by_norm_company[normalize_company_name(rec.company_name)].append(rec)
+                for alt in parse_alternate_urls(rec.alternate_urls):
+                    by_alt_url[alt["url"]] = rec
 
             now = datetime.now()
             for job in jobs:
@@ -263,52 +479,53 @@ class JobRepository:
                         else now
                     )
                 )
+                job_dedup_key = build_dedup_key(job.company_name, job.title)
+                norm_company = normalize_company_name(job.company_name)
 
-                if url_str in existing_by_url:
-                    record = existing_by_url[url_str]
-                    had_full_desc = _has_real_value(record.full_description)
-                    has_new_full_desc = _has_real_value(job.full_description)
+                matched = self._find_matching_record(
+                    url_str=url_str,
+                    company_name=job.company_name,
+                    title=job.title,
+                    job_dedup_key=job_dedup_key,
+                    norm_company=norm_company,
+                    by_url=by_url,
+                    by_alt_url=by_alt_url,
+                    by_dedup_key=by_dedup_key,
+                    by_norm_company=by_norm_company,
+                )
 
-                    record.title = job.title
-                    record.company_name = job.company_name
-                    record.company_logo_url = logo_str or record.company_logo_url
-                    record.work_model = _prefer_richer(job.work_model, record.work_model)
-                    record.job_type = _prefer_richer(job.job_type, record.job_type)
-                    record.full_description = _prefer_richer(job.full_description, record.full_description)
-                    record.published_at = _prefer_richer(job.published_at, record.published_at)
-                    record.source_department = _prefer_richer(job.source_department, record.source_department)
-
-                    # Önceki kayıt tam detayla çekildiyse ve bu tur detaysız (--hizli / hata) geldiyse,
-                    # daha kaliteli özet, şehir listesi ve bölüm etiketlerini koru.
-                    if has_new_full_desc or not had_full_desc:
-                        record.location = _prefer_richer(job.location, record.location)
-                        record.all_locations = _prefer_richer(all_locations_str, record.all_locations)
-                        record.short_summary = _prefer_richer(job.short_summary, record.short_summary)
-                        record.department_category = job.department_category or record.department_category
-                        record.eligible_departments = eligible_str or record.eligible_departments
-                    else:
-                        record.location = _prefer_richer(record.location, job.location)
-                        record.all_locations = _prefer_richer(record.all_locations, all_locations_str)
-
-                    effective_deadline_str = _prefer_richer(job.application_deadline, record.application_deadline)
-                    effective_deadline_date = parsed_deadline or record.deadline_date
-                    effective_is_active = (
-                        effective_deadline_date is None or effective_deadline_date >= today
+                if matched is not None:
+                    merged_cross = self._merge_payload_into_record(
+                        matched,
+                        title=job.title,
+                        company_name=job.company_name,
+                        logo_str=logo_str,
+                        url_str=url_str,
+                        location=job.location,
+                        all_locations_str=all_locations_str,
+                        work_model=job.work_model,
+                        job_type=job.job_type,
+                        short_summary=job.short_summary,
+                        full_description=job.full_description,
+                        published_at=job.published_at,
+                        application_deadline=job.application_deadline,
+                        parsed_deadline=parsed_deadline,
+                        source_department=job.source_department,
+                        department_category=job.department_category,
+                        eligible_str=eligible_str,
+                        source_platform=job.source_platform,
+                        scraped_at=job.scraped_at,
+                        dedup_key=job_dedup_key,
+                        now=now,
+                        today=today,
                     )
-                    record.application_deadline = effective_deadline_str
-                    record.deadline_date = effective_deadline_date
-                    record.source_platform = job.source_platform
-                    record.is_active = effective_is_active
-                    if effective_is_active:
-                        record.expired_at = None
-                    elif record.expired_at is None:
-                        record.expired_at = (
-                            datetime.combine(effective_deadline_date, datetime.min.time())
-                            if effective_deadline_date
-                            else now
+                    if merged_cross:
+                        by_alt_url[url_str] = matched
+                        logger.info(
+                            f"[DB] Çapraz platform mükerrer birleştirildi: "
+                            f"{job.company_name} — {job.title} "
+                            f"({job.source_platform} -> {matched.source_platform})"
                         )
-                    record.scraped_at = job.scraped_at
-                    record.updated_at = now
                     updated += 1
                 else:
                     record = JobRecord(
@@ -328,6 +545,8 @@ class JobRepository:
                         source_department=job.source_department,
                         department_category=job.department_category,
                         eligible_departments=eligible_str,
+                        dedup_key=job_dedup_key,
+                        alternate_urls=None,
                         source_platform=job.source_platform,
                         is_active=is_active,
                         expired_at=expired_at,
@@ -336,7 +555,9 @@ class JobRepository:
                         updated_at=now,
                     )
                     session.add(record)
-                    existing_by_url[url_str] = record
+                    by_url[url_str] = record
+                    by_dedup_key.setdefault(job_dedup_key, record)
+                    by_norm_company[norm_company].append(record)
                     inserted += 1
 
             session.commit()
@@ -345,6 +566,82 @@ class JobRepository:
             f"[DB] Kayıt tamamlandı: {inserted} yeni ilan eklendi, {updated} mevcut ilan güncellendi."
         )
         return inserted, updated
+
+    def deduplicate_existing_jobs(self) -> int:
+        """
+        Mevcut veritabanındaki tüm satırlara dedup_key doldurur ve önceden farklı
+        sitelerden ayrı satır olarak kaydedilmiş mükerrer ilanları tek satırda birleştirir.
+        Dönüş: birleştirilip temizlenen fazla satır sayısı.
+        """
+        merged_count = 0
+        now = datetime.now()
+        today = date.today()
+
+        with self.session_factory() as session:
+            records = list(
+                session.scalars(
+                    select(JobRecord).order_by(JobRecord.is_active.desc(), JobRecord.id.asc())
+                ).all()
+            )
+            by_dedup_key: Dict[str, JobRecord] = {}
+            by_norm_company: Dict[str, List[JobRecord]] = defaultdict(list)
+
+            for rec in records:
+                rec_key = rec.dedup_key or build_dedup_key(rec.company_name, rec.title)
+                rec.dedup_key = rec_key
+                norm_company = normalize_company_name(rec.company_name)
+
+                canonical: Optional[JobRecord] = by_dedup_key.get(rec_key)
+                if canonical is None:
+                    for candidate in by_norm_company.get(norm_company, []):
+                        if are_fuzzy_duplicate(
+                            rec.company_name, rec.title, candidate.company_name, candidate.title
+                        ):
+                            canonical = candidate
+                            break
+
+                if canonical is not None and canonical.id != rec.id:
+                    self._merge_payload_into_record(
+                        canonical,
+                        title=rec.title,
+                        company_name=rec.company_name,
+                        logo_str=rec.company_logo_url,
+                        url_str=rec.job_url,
+                        location=rec.location,
+                        all_locations_str=rec.all_locations,
+                        work_model=rec.work_model,
+                        job_type=rec.job_type,
+                        short_summary=rec.short_summary,
+                        full_description=rec.full_description,
+                        published_at=rec.published_at,
+                        application_deadline=rec.application_deadline,
+                        parsed_deadline=rec.deadline_date,
+                        source_department=rec.source_department,
+                        department_category=rec.department_category,
+                        eligible_str=rec.eligible_departments,
+                        source_platform=rec.source_platform,
+                        scraped_at=rec.scraped_at,
+                        dedup_key=rec_key,
+                        now=now,
+                        today=today,
+                    )
+                    for alt in parse_alternate_urls(rec.alternate_urls):
+                        canonical.alternate_urls = _merge_alternate_source(
+                            canonical.alternate_urls, alt["platform"], alt["url"]
+                        )
+                    session.delete(rec)
+                    merged_count += 1
+                else:
+                    by_dedup_key.setdefault(rec_key, rec)
+                    by_norm_company[norm_company].append(rec)
+
+            session.commit()
+
+        if merged_count:
+            logger.info(
+                f"[DB] Veritabanı temizliği: {merged_count} çapraz platform mükerrer ilan birleştirildi."
+            )
+        return merged_count
 
     def refresh_expired_jobs(self, reference_date: Optional[date] = None) -> int:
         """
@@ -568,9 +865,35 @@ class JobRepository:
             stmt = stmt.where(or_(*search_conditions))
 
         if source_platform:
-            stmt = stmt.where(JobRecord.source_platform == source_platform)
+            alt_col = func.coalesce(JobRecord.alternate_urls, "")
+            stmt = stmt.where(
+                or_(
+                    JobRecord.source_platform == source_platform,
+                    alt_col.contains(f'"platform": "{source_platform}"'),
+                    alt_col.contains(f'"platform":"{source_platform}"'),
+                )
+            )
 
         return stmt
+
+    @staticmethod
+    def _order_clauses(sort: str, is_expired: bool = False):
+        """Taşınabilir (SQLite + PostgreSQL) sıralama ifadelerini döndürür."""
+        nulls_last_deadline = case((JobRecord.deadline_date.is_(None), 1), else_=0).asc()
+
+        if sort == "newest":
+            return [JobRecord.is_active.desc(), JobRecord.updated_at.desc(), JobRecord.id.desc()]
+        if sort == "expired_desc":
+            return [JobRecord.expired_at.desc(), JobRecord.id.desc()]
+        if sort == "deadline_asc":
+            return [nulls_last_deadline, JobRecord.deadline_date.asc(), JobRecord.id.desc()]
+        if sort == "deadline_desc":
+            return [nulls_last_deadline, JobRecord.deadline_date.desc(), JobRecord.id.desc()]
+        if sort == "company_asc":
+            return [func.lower(JobRecord.company_name).asc(), JobRecord.id.desc()]
+
+        allowed = EXPIRED_SORT_OPTIONS if is_expired else ACTIVE_SORT_OPTIONS
+        raise ValueError(f"Geçersiz sıralama ölçütü: {sort}. Geçerli seçenekler: {allowed}")
 
     def get_job_by_id(self, job_id: int) -> Optional[JobRecord]:
         """Tek bir ilanı ID numarasına göre getirir."""
@@ -587,14 +910,17 @@ class JobRepository:
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         active_only: bool = True,
+        sort: str = "newest",
         limit: int = 50,
         offset: int = 0,
     ) -> Tuple[List[JobRecord], int]:
         """
-        Zengin filtreler + sayfalama (limit/offset) ile ilanları ve
+        Zengin filtreler + sıralama + sayfalama (limit/offset) ile ilanları ve
         o filtreye uyan TOPLAM ilan sayısını birlikte döndürür.
         Dönüş: (sayfadaki_ilanlar, toplam_eslesen_sayi)
         """
+        order_clauses = self._order_clauses(sort, is_expired=False)
+
         with self.session_factory() as session:
             base_stmt = select(JobRecord)
             if active_only:
@@ -614,13 +940,7 @@ class JobRepository:
             count_stmt = select(func.count()).select_from(filtered_stmt.subquery())
             total = int(session.scalar(count_stmt) or 0)
 
-            paged_stmt = (
-                filtered_stmt.order_by(
-                    JobRecord.is_active.desc(), JobRecord.updated_at.desc(), JobRecord.id.desc()
-                )
-                .offset(offset)
-                .limit(limit)
-            )
+            paged_stmt = filtered_stmt.order_by(*order_clauses).offset(offset).limit(limit)
             items = list(session.scalars(paged_stmt).all())
             return items, total
 
@@ -634,6 +954,7 @@ class JobRepository:
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         active_only: bool = True,
+        sort: str = "newest",
         limit: int = 50,
         offset: int = 0,
     ) -> List[JobRecord]:
@@ -647,6 +968,7 @@ class JobRepository:
             search=search,
             source_platform=source_platform,
             active_only=active_only,
+            sort=sort,
             limit=limit,
             offset=offset,
         )
@@ -662,14 +984,16 @@ class JobRepository:
         job_type: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
+        sort: str = "expired_desc",
         limit: int = 50,
         offset: int = 0,
         reference_time: Optional[datetime] = None,
     ) -> Tuple[List[JobRecord], int]:
         """
-        Son X gün (varsayılan: 30 gün) içinde kapanmış ilanları filtre + sayfalama
-        ve toplam eşleşen sayı ile birlikte döndürür.
+        Son X gün (varsayılan: 30 gün) içinde kapanmış ilanları filtre + sıralama +
+        sayfalama ve toplam eşleşen sayı ile birlikte döndürür.
         """
+        order_clauses = self._order_clauses(sort, is_expired=True)
         now = reference_time or datetime.now()
         cutoff = now - timedelta(days=days)
 
@@ -692,11 +1016,7 @@ class JobRepository:
             count_stmt = select(func.count()).select_from(filtered_stmt.subquery())
             total = int(session.scalar(count_stmt) or 0)
 
-            paged_stmt = (
-                filtered_stmt.order_by(JobRecord.expired_at.desc(), JobRecord.id.desc())
-                .offset(offset)
-                .limit(limit)
-            )
+            paged_stmt = filtered_stmt.order_by(*order_clauses).offset(offset).limit(limit)
             items = list(session.scalars(paged_stmt).all())
             return items, total
 
@@ -710,6 +1030,7 @@ class JobRepository:
         job_type: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
+        sort: str = "expired_desc",
         limit: int = 50,
         offset: int = 0,
         reference_time: Optional[datetime] = None,
@@ -724,6 +1045,7 @@ class JobRepository:
             job_type=job_type,
             search=search,
             source_platform=source_platform,
+            sort=sort,
             limit=limit,
             offset=offset,
             reference_time=reference_time,
@@ -769,3 +1091,67 @@ class JobRepository:
                 counts[cat] += 1
 
         return counts.most_common()
+
+    def get_filter_options(self, active_only: bool = True) -> Dict[str, object]:
+        """
+        Arayüzün sabit liste yazmadan filtre seçeneklerini dinamik doldurabilmesi
+        için mevcut platform, şehir, çalışma şekli, ilan türü ve sıralama seçeneklerini döndürür.
+        """
+        with self.session_factory() as session:
+            stmt = select(
+                JobRecord.source_platform,
+                JobRecord.alternate_urls,
+                JobRecord.location,
+                JobRecord.all_locations,
+                JobRecord.work_model,
+                JobRecord.job_type,
+            )
+            if active_only:
+                stmt = stmt.where(JobRecord.is_active.is_(True))
+            rows = session.execute(stmt).all()
+
+        platform_counts: Counter[str] = Counter()
+        cities_set: Set[str] = set()
+        work_models_set: Set[str] = set()
+        job_types_set: Set[str] = set()
+
+        for primary_platform, alt_raw, loc, all_loc, wm, jt in rows:
+            platforms_for_job: Set[str] = set()
+            if primary_platform:
+                platforms_for_job.add(primary_platform.strip())
+            for alt in parse_alternate_urls(alt_raw):
+                if alt.get("platform"):
+                    platforms_for_job.add(alt["platform"].strip())
+            for plat in platforms_for_job:
+                platform_counts[plat] += 1
+
+            loc_source = all_loc if _has_real_value(all_loc) else loc
+            if _has_real_value(loc_source):
+                for part in str(loc_source).split(","):
+                    cleaned = part.strip()
+                    if (
+                        cleaned
+                        and _turkish_lower(cleaned) not in _PLACEHOLDER_VALUES
+                        and _turkish_lower(cleaned) != "tüm türkiye"
+                        and "(+" not in cleaned
+                    ):
+                        cities_set.add(cleaned)
+
+            if _has_real_value(wm):
+                for part in str(wm).split("/"):
+                    cleaned = part.strip()
+                    if cleaned and _turkish_lower(cleaned) not in _PLACEHOLDER_VALUES:
+                        work_models_set.add(cleaned)
+
+            if _has_real_value(jt):
+                cleaned = str(jt).strip()
+                if cleaned and _turkish_lower(cleaned) not in _PLACEHOLDER_VALUES:
+                    job_types_set.add(cleaned)
+
+        return {
+            "platforms": platform_counts.most_common(),
+            "cities": sorted(cities_set, key=_turkish_lower),
+            "work_models": sorted(work_models_set, key=_turkish_lower),
+            "job_types": sorted(job_types_set, key=_turkish_lower),
+            "sort_options": list(ACTIVE_SORT_OPTIONS),
+        }

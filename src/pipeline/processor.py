@@ -1,12 +1,17 @@
-from collections import Counter
-from typing import List, Set, Tuple
+from collections import Counter, defaultdict
+from typing import Dict, List, Set
 from urllib.parse import urlparse
 
 from loguru import logger
 
 from src.models.job import RawJobListing
-from src.pipeline.categorizer import categorize_job_details, turkish_lower
+from src.pipeline.categorizer import categorize_job_details
 from src.pipeline.cleaner import clean_listing
+from src.pipeline.deduplicator import (
+    are_fuzzy_duplicate,
+    build_dedup_key,
+    normalize_company_name,
+)
 
 
 class JobPipeline:
@@ -23,28 +28,39 @@ class JobPipeline:
         path = parsed.path.rstrip("/")
         return f"{parsed.netloc.lower()}{path.lower()}"
 
-    @staticmethod
-    def _fingerprint(job: RawJobListing) -> Tuple[str, str]:
-        return (turkish_lower(job.company_name), turkish_lower(job.title))
-
     def process(self, jobs: List[RawJobListing]) -> List[RawJobListing]:
         processed: List[RawJobListing] = []
         seen_urls: Set[str] = set()
-        seen_fingerprints: Set[Tuple[str, str]] = set()
+        seen_dedup_keys: Set[str] = set()
+        seen_by_company: Dict[str, List[RawJobListing]] = defaultdict(list)
         duplicate_count = 0
 
         for raw_job in jobs:
             cleaned = clean_listing(raw_job)
 
             url_key = self._normalize_url(str(cleaned.job_url))
-            fp_key = self._fingerprint(cleaned)
+            dedup_key = build_dedup_key(cleaned.company_name, cleaned.title)
+            norm_company = normalize_company_name(cleaned.company_name)
 
-            if url_key in seen_urls or fp_key in seen_fingerprints:
+            if url_key in seen_urls or dedup_key in seen_dedup_keys:
+                duplicate_count += 1
+                continue
+
+            if any(
+                are_fuzzy_duplicate(
+                    cleaned.company_name,
+                    cleaned.title,
+                    kept.company_name,
+                    kept.title,
+                )
+                for kept in seen_by_company.get(norm_company, [])
+            ):
                 duplicate_count += 1
                 continue
 
             seen_urls.add(url_key)
-            seen_fingerprints.add(fp_key)
+            seen_dedup_keys.add(dedup_key)
+            seen_by_company[norm_company].append(cleaned)
 
             detected_category, detected_departments = categorize_job_details(cleaned)
             category = cleaned.department_category or detected_category

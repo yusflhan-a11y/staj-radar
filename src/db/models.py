@@ -43,6 +43,9 @@ class JobRecord(Base):
     department_category: Mapped[Optional[str]] = mapped_column(String(150), nullable=True, index=True)
     eligible_departments: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
+    dedup_key: Mapped[Optional[str]] = mapped_column(String(512), nullable=True, index=True)
+    alternate_urls: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     # 5. Sistem Takip ve Durum Bilgileri
     source_platform: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)

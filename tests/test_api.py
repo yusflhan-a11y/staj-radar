@@ -143,6 +143,63 @@ class TestApiEndpoints(unittest.TestCase):
         missing_resp = self.client.get("/jobs/999999")
         self.assertEqual(missing_resp.status_code, 404)
 
+    def test_filters_endpoint_and_sorting_params(self) -> None:
+        flt_resp = self.client.get("/filters")
+        self.assertEqual(flt_resp.status_code, 200)
+        flt = flt_resp.json()
+        self.assertEqual(flt["platforms"], [{"name": "Youthall", "count": 2}])
+        self.assertIn("İstanbul", flt["cities"])
+        self.assertIn("Hibrit", flt["work_models"])
+        self.assertIn("Stajyer", flt["job_types"])
+        self.assertIn("deadline_asc", flt["sort_options"])
+
+        comp_resp = self.client.get("/jobs", params={"sort": "company_asc"})
+        self.assertEqual(comp_resp.status_code, 200)
+        companies = [item["company_name"] for item in comp_resp.json()["items"]]
+        self.assertEqual(companies, ["Alpha Tech", "Beta Corp"])
+
+        exp_resp = self.client.get("/jobs/expired", params={"sort": "deadline_asc"})
+        self.assertEqual(exp_resp.status_code, 200)
+        self.assertEqual(exp_resp.json()["total"], 1)
+
+        bad_sort = self.client.get("/jobs", params={"sort": "invalid_mode"})
+        self.assertEqual(bad_sort.status_code, 422)
+
+    def test_alternate_sources_exposed_in_api(self) -> None:
+        dup_job = JobPipeline().process(
+            [
+                RawJobListing(
+                    title="Python Backend Stajyeri",
+                    company_name="Alpha Tech A.Ş.",
+                    job_url="https://toptalent.co/alpha-tech-python-backend-stajyeri",
+                    work_model="Uzaktan",
+                    application_deadline="31.12.2026",
+                    source_platform="Toptalent",
+                )
+            ]
+        )
+        self.repo.save_jobs(dup_job)
+
+        list_resp = self.client.get("/jobs", params={"platform": "Toptalent"})
+        self.assertEqual(list_resp.status_code, 200)
+        body = list_resp.json()
+        self.assertEqual(body["total"], 1)
+        item = body["items"][0]
+        self.assertEqual(item["source_platform"], "Youthall")
+        self.assertEqual(
+            item["alternate_sources"],
+            [
+                {
+                    "platform": "Toptalent",
+                    "url": "https://toptalent.co/alpha-tech-python-backend-stajyeri",
+                }
+            ],
+        )
+
+        detail_resp = self.client.get(f"/jobs/{item['id']}")
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(detail_resp.json()["alternate_sources"], item["alternate_sources"])
+
 
 if __name__ == "__main__":
     unittest.main()

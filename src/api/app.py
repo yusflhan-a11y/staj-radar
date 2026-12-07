@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import math
 import time
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.schemas import (
     CategoriesResponse,
     CategoryItem,
+    FilterOptionsResponse,
     HealthResponse,
     JobDetailResponse,
     JobSummaryResponse,
@@ -43,6 +44,7 @@ def create_app(
     async def lifespan(_app: FastAPI):
         if use_default_db:
             init_db()
+        repo.deduplicate_existing_jobs()
         maybe_refresh_expired()
         yield
 
@@ -91,6 +93,22 @@ def create_app(
             categories=[CategoryItem(name=name, count=count) for name, count in summary],
         )
 
+    @api.get("/filters", response_model=FilterOptionsResponse, tags=["Filtreler"])
+    def list_filter_options() -> FilterOptionsResponse:
+        """
+        Arayüzün sabit liste yazmadan kullanabileceği mevcut platform, şehir,
+        çalışma şekli, ilan türü ve sıralama seçeneklerini döndürür.
+        """
+        maybe_refresh_expired()
+        opts = repo.get_filter_options(active_only=True)
+        return FilterOptionsResponse(
+            platforms=[CategoryItem(name=name, count=count) for name, count in opts["platforms"]],
+            cities=opts["cities"],
+            work_models=opts["work_models"],
+            job_types=opts["job_types"],
+            sort_options=opts["sort_options"],
+        )
+
     @api.get("/jobs", response_model=PaginatedJobsResponse, tags=["İlanlar"])
     def list_active_jobs(
         department: Optional[str] = Query(None, description="Bölüm filtresi (çoklu bölüm dahil)"),
@@ -105,11 +123,15 @@ def create_app(
             None, description="İlan türü filtresi (Stajyer, Tam Zamanlı vb.)"
         ),
         q: Optional[str] = Query(None, description="Başlık, şirket adı veya özette arama kelimesi"),
-        platform: Optional[str] = Query(None, description="Kaynak platform (ör. Youthall)"),
+        platform: Optional[str] = Query(None, description="Kaynak platform (ör. Youthall, Toptalent)"),
+        sort: Literal["newest", "deadline_asc", "deadline_desc", "company_asc"] = Query(
+            "newest",
+            description="Sıralama ölçütü (newest, deadline_asc, deadline_desc, company_asc)",
+        ),
         page: int = Query(1, ge=1, description="Sayfa numarası (1'den başlar)"),
         limit: int = Query(20, ge=1, le=100, description="Sayfa başına ilan sayısı (en fazla 100)"),
     ) -> PaginatedJobsResponse:
-        """Başvurusu açık (aktif) ilanları filtreli ve sayfalı olarak döndürür."""
+        """Başvurusu açık (aktif) ilanları filtreli, sıralı ve sayfalı olarak döndürür."""
         maybe_refresh_expired()
         offset = (page - 1) * limit
         records, total = repo.search_jobs(
@@ -121,6 +143,7 @@ def create_app(
             search=q,
             source_platform=platform,
             active_only=True,
+            sort=sort,
             limit=limit,
             offset=offset,
         )
@@ -144,6 +167,10 @@ def create_app(
         job_type: Optional[str] = Query(None, description="İlan türü filtresi"),
         q: Optional[str] = Query(None, description="Arama kelimesi"),
         platform: Optional[str] = Query(None, description="Kaynak platform"),
+        sort: Literal["expired_desc", "deadline_desc", "deadline_asc", "company_asc"] = Query(
+            "expired_desc",
+            description="Sıralama ölçütü (expired_desc, deadline_desc, deadline_asc, company_asc)",
+        ),
         page: int = Query(1, ge=1, description="Sayfa numarası"),
         limit: int = Query(20, ge=1, le=100, description="Sayfa başına ilan sayısı"),
     ) -> PaginatedJobsResponse:
@@ -159,6 +186,7 @@ def create_app(
             job_type=job_type,
             search=q,
             source_platform=platform,
+            sort=sort,
             limit=limit,
             offset=offset,
         )

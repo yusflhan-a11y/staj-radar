@@ -5,11 +5,20 @@ from typing import Sequence, Union
 from loguru import logger
 
 from src.config import settings
-from src.db import JobRecord, JobRepository, init_db
+from src.db import JobRecord, JobRepository, init_db, parse_alternate_urls
 from src.models.job import RawJobListing
 from src.pipeline import JobPipeline
-from src.scheduler import FULL_SYNC_STATE_KEY, YouthallWatcher
-from src.scrapers.youthall_scraper import YouthallScraper
+from src.scheduler import (
+    SUPPORTED_PLATFORMS,
+    StajRadarWatcher,
+    sync_state_key_for_platform,
+)
+from src.scrapers import ToptalentScraper, YouthallScraper
+
+SOURCE_NAME_MAP = {
+    "youthall": "Youthall",
+    "toptalent": "Toptalent",
+}
 
 
 def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10) -> None:
@@ -23,7 +32,20 @@ def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10)
         is_active = getattr(job, "is_active", True)
         status_badge = "" if is_active else " [SÜRESİ DOLDU]"
 
-        print(f"{idx:2d}. [{category}]{status_badge} {job.company_name} — {job.title}")
+        alt_sources = parse_alternate_urls(getattr(job, "alternate_urls", None))
+        extra_platforms = [
+            s["platform"] for s in alt_sources if s.get("platform") != job.source_platform
+        ]
+        platform_label = (
+            f"{job.source_platform} + {' + '.join(extra_platforms)}"
+            if extra_platforms
+            else job.source_platform
+        )
+
+        print(
+            f"{idx:2d}. [{category}] [{platform_label}]{status_badge} "
+            f"{job.company_name} — {job.title}"
+        )
         print(
             f"    Tür: {job_type} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"
         )
@@ -133,6 +155,18 @@ def main() -> None:
         help="Başlık, şirket veya özette kelime ara",
     )
     parser.add_argument(
+        "--kaynak",
+        choices=["tumu", "youthall", "toptalent"],
+        default="tumu",
+        help="Hangi kaynak platform taranacak veya listelenecek (varsayılan: tumu)",
+    )
+    parser.add_argument(
+        "--sirala",
+        choices=["newest", "deadline_asc", "deadline_desc", "company_asc"],
+        default="newest",
+        help="Listeleme sıralaması (newest, deadline_asc, deadline_desc, company_asc)",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=15,
@@ -143,6 +177,7 @@ def main() -> None:
     logger.info(f"{settings.APP_NAME} başlatılıyor...")
     init_db()
     repo = JobRepository()
+    repo.deduplicate_existing_jobs()
     repo.refresh_expired_jobs()
     repo.purge_old_expired_jobs(days=30)
 
@@ -157,16 +192,21 @@ def main() -> None:
         uvicorn.run("src.api.app:app", host=args.host, port=args.port, reload=False)
         return
 
+    selected_platform = SOURCE_NAME_MAP.get(args.kaynak)
+    selected_platforms = (selected_platform,) if selected_platform else SUPPORTED_PLATFORMS
+
     if args.nobetci:
-        watcher = YouthallWatcher(
+        watcher = StajRadarWatcher(
             day_interval_minutes=args.gunduz_dk,
             night_interval_minutes=args.gece_dk,
             repository=repo,
+            platforms=selected_platforms,
         )
         watcher.run_forever()
         return
 
     if args.kapananlar:
+        expired_sort = "expired_desc" if args.sirala == "newest" else args.sirala
         expired_jobs, total_expired = repo.search_recently_expired_jobs(
             days=30,
             department_category=args.kategori,
@@ -174,6 +214,8 @@ def main() -> None:
             work_model=args.calisma,
             job_type=args.tur,
             search=args.ara,
+            source_platform=selected_platform,
+            sort=expired_sort,
             limit=args.limit,
         )
         print(f"\nSon 30 günde kapanan eşleşen ilan sayısı: {total_expired}\n")
@@ -188,7 +230,9 @@ def main() -> None:
             work_model=args.calisma,
             job_type=args.tur,
             search=args.ara,
+            source_platform=selected_platform,
             active_only=active_only,
+            sort=args.sirala,
             limit=args.limit,
         )
         active_count = repo.count_jobs(active_only=True)
@@ -197,7 +241,9 @@ def main() -> None:
             f"\nVeritabanı durumu: {active_count} aktif ilan, "
             f"{passive_count} son 30 günde kapanan ilan."
         )
-        has_filter = any([args.kategori, args.sehir, args.calisma, args.tur, args.ara])
+        has_filter = any(
+            [args.kategori, args.sehir, args.calisma, args.tur, args.ara, selected_platform]
+        )
         if has_filter:
             print(f"Filtre sonucu: toplam {total_matched} eşleşen ilan bulundu.\n")
         else:
@@ -208,35 +254,50 @@ def main() -> None:
         print_jobs(saved_jobs, limit=args.limit)
         return
 
-    category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
     max_pages = None if args.pages == 0 else args.pages
     is_full_scan = max_pages is None and not args.staj
-
-    scraper = YouthallScraper(
-        category_path=category_path,
-        max_pages=max_pages,
-        fetch_details=not args.hizli,
-    )
-    raw_jobs = scraper.scrape()
-
     pipeline = JobPipeline()
-    jobs = pipeline.process(raw_jobs)
+    all_clean_jobs = []
+    total_inserted = 0
+    total_updated = 0
 
-    inserted, updated = repo.save_jobs(jobs)
-    if is_full_scan and scraper.last_scrape_completed and jobs:
-        deactivated_result = repo.mark_missing_as_inactive(
-            "Youthall", [str(j.job_url) for j in jobs]
-        )
-        if deactivated_result is not None:
-            repo.set_sync_timestamp(FULL_SYNC_STATE_KEY, datetime.now())
-        else:
-            logger.warning(
-                "[Main] Güvenlik koruması tetiklendiği için son tam tarama zamanı güncellenmedi."
+    for platform in selected_platforms:
+        if platform == "Youthall":
+            category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
+            scraper = YouthallScraper(
+                category_path=category_path,
+                max_pages=max_pages,
+                fetch_details=not args.hizli,
             )
-    elif is_full_scan and not scraper.last_scrape_completed:
-        logger.warning(
-            "[Main] Tam tarama yarım kaldığı için 'siteden kalktı' pasiflemesi güvenlik nedeniyle atlandı."
-        )
+        else:
+            scraper = ToptalentScraper(
+                only_internships=args.staj,
+                max_pages=max_pages,
+                fetch_details=not args.hizli,
+            )
+
+        raw_jobs = scraper.scrape()
+        clean_jobs = pipeline.process(raw_jobs)
+        inserted, updated = repo.save_jobs(clean_jobs)
+        total_inserted += inserted
+        total_updated += updated
+        all_clean_jobs.extend(clean_jobs)
+
+        if is_full_scan and scraper.last_scrape_completed and clean_jobs:
+            deactivated_result = repo.mark_missing_as_inactive(
+                platform, [str(j.job_url) for j in clean_jobs]
+            )
+            if deactivated_result is not None:
+                repo.set_sync_timestamp(sync_state_key_for_platform(platform), datetime.now())
+            else:
+                logger.warning(
+                    f"[Main:{platform}] Güvenlik koruması tetiklendiği için son tam tarama zamanı güncellenmedi."
+                )
+        elif is_full_scan and not scraper.last_scrape_completed:
+            logger.warning(
+                f"[Main:{platform}] Tam tarama yarım kaldığı için 'siteden kalktı' pasiflemesi güvenlik nedeniyle atlandı."
+            )
+
     repo.refresh_expired_jobs()
     repo.purge_old_expired_jobs(days=30)
 
@@ -244,8 +305,8 @@ def main() -> None:
     passive_count = repo.count_jobs(active_only=False)
 
     print(
-        f"\nTarama özeti: {len(jobs)} temiz ilan işlendi "
-        f"({inserted} yeni eklendi, {updated} güncellendi | "
+        f"\nTarama özeti: {len(all_clean_jobs)} temiz ilan işlendi "
+        f"({total_inserted} yeni eklendi, {total_updated} güncellendi | "
         f"DB: {active_count} aktif, {passive_count} kapanan).\n"
     )
 
@@ -254,13 +315,14 @@ def main() -> None:
         print(f"  • {category}: {count}")
     print()
 
+    jobs_to_print = all_clean_jobs
     if args.kategori:
-        jobs = [
+        jobs_to_print = [
             j
-            for j in jobs
+            for j in all_clean_jobs
             if j.department_category == args.kategori or args.kategori in j.eligible_departments
         ]
-    print_jobs(jobs, limit=args.limit)
+    print_jobs(jobs_to_print, limit=args.limit)
 
 
 if __name__ == "__main__":

@@ -12,20 +12,20 @@
 
 ##  Mimari ve Mevcut Özellikler
 
-* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **Youthall** tam entegre çalışmaktadır.
+* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **Youthall** ve **Toptalent** tam entegre çalışmaktadır.
 * **Tip Güvenliği ve Doğrulama (`Pydantic v2`)**: Sitelere erişilerek çekilen verilerin standart kalıplardan (`RawJobListing`) geçirilerek doğrulanması.
-* **ETL Pipeline (Temizleme, Tekilleştirme & Çoklu Bölüm Ayrımı)**:
+* **ETL Pipeline (Temizleme, Çapraz Platform Tekilleştirme & Çoklu Bölüm Ayrımı)**:
   * HTML etiketlerini ve gereksiz karakterleri temizleme; eksik metin alanlarına otomatik `Bilinmiyor` yazma.
-  * Mükerrer (duplicate) ilanları otomatik engelleme.
+  * Aynı şirketin farklı platformlarda (`Youthall` + `Toptalent`) açtığı aynı ilanı akıllı isim normalizasyonu (`dedup_key`) ile tekilleştirip alternatif linkleri (`alternate_sources`) birleştirme.
   * İlan başlığı, departman ve tam açıklamadan ilgili üniversite bölümlerini (11 kategori + arka planda çoklu bölüm filtresi) otomatik tespit etme.
 * **Kalıcı Depolama (`SQLAlchemy 2.0 ORM` — Varsayılan `SQLite`, `PostgreSQL` Uyumlu)**:
   * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları 30 gün sergileyip sonra otomatik silme.
   * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
-* **Akıllı Tempo Nöbetçi (`YouthallWatcher`)**: Gündüz 5 dk, gece 30 dk aralıkla yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
-* **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
+* **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
+* **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs` — `sort=newest|deadline_asc|deadline_desc|company_asc`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), dinamik filtre seçenekleri (`/filters`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
 
 ### Yol Haritası (Planlananlar)
-* Yeni platform scraper'ları (Toptalent, Microfon, Kariyer.net, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
+* Yeni platform scraper'ları (Microfon, Kariyer.net, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
 
 ---
 
@@ -102,15 +102,18 @@ cp .env.example .env
 
 ### 5. Sistemi Çalıştırın
 ```bash
-# İlanları çek, temizle, kategorize et ve veritabanına kaydet:
+# İlanları çek, temizle, kategorize et ve veritabanına kaydet (Youthall + Toptalent):
 python3 main.py
+
+# Yalnızca belirli bir kaynağı tara (--kaynak youthall | toptalent):
+python3 main.py --kaynak toptalent --pages 0
 
 # Sadece staj ilanlarını tara:
 python3 main.py --staj
 
 # Kayıtlı aktif ilanları siteyi taramadan veritabanından listele:
 python3 main.py --liste
-python3 main.py --liste --kategori "Bilgisayar & Yazılım"
+python3 main.py --liste --kaynak toptalent --kategori "Bilgisayar & Yazılım"
 
 # Süresi dolmuş (son 30 günde kapanan) ilanları görmek için:
 python3 main.py --kapananlar

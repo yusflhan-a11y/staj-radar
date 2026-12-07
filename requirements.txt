@@ -15,3 +15,6 @@ sqlalchemy>=2.0.0
 # REST API Katmani
 fastapi>=0.115.0
 uvicorn>=0.32.0
+
+# Test Araci
+pytest>=8.0.0

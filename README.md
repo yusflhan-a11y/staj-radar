@@ -125,7 +125,7 @@ python3 main.py --api
 python3 main.py --api --host 0.0.0.0
 
 # Otomatik regresyon testlerini çalıştır:
-python3 -m unittest discover -s tests -v
+.venv/bin/pytest -v
 ```
 
 ---

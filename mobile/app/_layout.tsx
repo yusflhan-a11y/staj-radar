@@ -1,0 +1,47 @@
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import React from "react";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { AppConfigProvider } from "@/context/AppConfigContext";
+import { BookmarksProvider } from "@/context/BookmarksContext";
+import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
+
+function RootNavigator() {
+  const { resolvedTheme, colors } = useTheme();
+  return (
+    <>
+      <StatusBar style={resolvedTheme === "dark" ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.ink,
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="job/[id]"
+          options={{
+            title: "İlan Detayı",
+            headerBackTitle: "Geri",
+          }}
+        />
+      </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <AppConfigProvider>
+          <BookmarksProvider>
+            <RootNavigator />
+          </BookmarksProvider>
+        </AppConfigProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}

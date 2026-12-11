@@ -1,0 +1,1121 @@
+"use client";
+
+import { RefreshCw, Search, Server, SlidersHorizontal, X } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark } from "@/components/BrandMark";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { JobCard } from "@/components/app/JobCard";
+import { JobDetailDrawer } from "@/components/app/JobDetailDrawer";
+import {
+  fetchCategories,
+  fetchFilters,
+  fetchHealth,
+  fetchJobDetail,
+  fetchJobs,
+  getApiBaseUrl,
+  getDefaultApiUrl,
+  setApiBaseUrl,
+} from "@/lib/api";
+import {
+  filterAndSortJobs,
+  getSortOptionsForTab,
+  mapSortForTab,
+  mergeRefreshedSavedMap,
+} from "@/lib/jobFilters";
+import {
+  CITIES,
+  DEPARTMENTS,
+  JOB_TYPES,
+  PLATFORMS,
+  SAMPLE_CATEGORIES,
+  SAMPLE_FILTERS,
+  SAMPLE_HEALTH,
+  SAMPLE_JOBS,
+  SORT_LABELS,
+  WORK_MODELS,
+} from "@/lib/sampleData";
+import {
+  ApplicationStatus,
+  CategoriesResponse,
+  FilterOptionsResponse,
+  HealthResponse,
+  JobDetail,
+  JobSummary,
+  SavedJobEntry,
+} from "@/types/job";
+
+type ViewTab = "active" | "expired" | "saved";
+
+const SAVED_STORAGE_KEY = "staj-radar-saved-jobs";
+
+export function JobExplorer() {
+  const searchParams = useSearchParams();
+  const initialDept = searchParams.get("department") || "";
+
+  const [tab, setTab] = useState<ViewTab>("active");
+  const [department, setDepartment] = useState<string>(initialDept);
+  const [city, setCity] = useState<string>("");
+  const [includeNationwide, setIncludeNationwide] = useState<boolean>(true);
+  const [workModel, setWorkModel] = useState<string>("");
+  const [jobType, setJobType] = useState<string>("");
+  const [platform, setPlatform] = useState<string>("");
+  const [sort, setSort] = useState<string>("newest");
+  const [days, setDays] = useState<number>(30);
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
+  const [page, setPage] = useState<number>(1);
+  const limit = 18;
+
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [categories, setCategories] = useState<CategoriesResponse | null>(null);
+  const [filterOptions, setFilterOptions] = useState<FilterOptionsResponse | null>(null);
+  const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [total, setTotal] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [hasNext, setHasNext] = useState<boolean>(false);
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [savedRefreshing, setSavedRefreshing] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<boolean>(false);
+
+  const [savedMap, setSavedMap] = useState<Record<number, SavedJobEntry>>({});
+  const savedMapRef = useRef<Record<number, SavedJobEntry>>({});
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+
+  // API Server URL Modal
+  const [apiModalOpen, setApiModalOpen] = useState<boolean>(false);
+  const [apiUrlInput, setApiUrlInput] = useState<string>("");
+  const [apiUrlStatus, setApiUrlStatus] = useState<string | null>(null);
+
+  // Detail Drawer
+  const [selectedJob, setSelectedJob] = useState<JobSummary | null>(null);
+  const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState<boolean>(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  // Load saved jobs + api url on mount
+  useEffect(() => {
+    setApiUrlInput(getApiBaseUrl());
+    try {
+      const raw = localStorage.getItem(SAVED_STORAGE_KEY);
+      if (raw) {
+        setSavedMap(JSON.parse(raw) as Record<number, SavedJobEntry>);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Keep ref in sync for saved-tab refresh
+  useEffect(() => {
+    savedMapRef.current = savedMap;
+  }, [savedMap]);
+
+  // Refresh saved jobs from API when entering saved tab
+  useEffect(() => {
+    if (tab !== "saved" || previewMode) return;
+    const ids = Object.keys(savedMapRef.current)
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    if (ids.length === 0) return;
+
+    let cancelled = false;
+    setSavedRefreshing(true);
+    Promise.allSettled(ids.map((id) => fetchJobDetail(id)))
+      .then((results) => {
+        if (cancelled) return;
+        setSavedMap((prev) => {
+          const merged = mergeRefreshedSavedMap(prev, results);
+          if (merged !== prev) {
+            try {
+              localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(merged));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          return merged;
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setSavedRefreshing(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, previewMode]);
+
+  // Debounce search query
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const persistSavedMap = (next: Record<number, SavedJobEntry>) => {
+    setSavedMap(next);
+    try {
+      localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleToggleSave = (job: JobSummary) => {
+    const next = { ...savedMap };
+    if (next[job.id]) {
+      delete next[job.id];
+    } else {
+      next[job.id] = {
+        job,
+        status: "saved",
+        savedAt: new Date().toISOString(),
+      };
+    }
+    persistSavedMap(next);
+  };
+
+  const handleChangeStatus = (job: JobSummary, status: ApplicationStatus) => {
+    const next = {
+      ...savedMap,
+      [job.id]: {
+        job,
+        status,
+        savedAt: savedMap[job.id]?.savedAt || new Date().toISOString(),
+      },
+    };
+    persistSavedMap(next);
+  };
+
+  const loadMeta = useCallback(async () => {
+    if (previewMode) {
+      setHealth(SAMPLE_HEALTH);
+      setCategories(SAMPLE_CATEGORIES);
+      setFilterOptions(SAMPLE_FILTERS);
+      return;
+    }
+    try {
+      const [h, c, f] = await Promise.all([
+        fetchHealth(),
+        fetchCategories(),
+        fetchFilters().catch(() => null),
+      ]);
+      setHealth(h);
+      setCategories(c);
+      setFilterOptions(f);
+    } catch {
+      // Handled by main fetch
+    }
+  }, [previewMode]);
+
+  const loadJobs = useCallback(async () => {
+    if (tab === "saved") {
+      setLoading(false);
+      setApiError(null);
+      return;
+    }
+
+    setLoading(true);
+    setApiError(null);
+
+    if (previewMode) {
+      const isExpired = tab === "expired";
+      const baseList = SAMPLE_JOBS.filter((j) => (isExpired ? !j.is_active : j.is_active));
+      const filtered = filterAndSortJobs(baseList, {
+        department,
+        city,
+        includeNationwide,
+        workModel,
+        jobType,
+        platform,
+        search: debouncedSearch,
+        sort,
+        days: isExpired ? days : undefined,
+      });
+      setJobs(filtered);
+      setTotal(filtered.length);
+      setTotalPages(filtered.length > 0 ? 1 : 0);
+      setHasNext(false);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const data = await fetchJobs({
+        tab: tab === "expired" ? "expired" : "active",
+        department: department || undefined,
+        city: city || undefined,
+        include_nationwide: includeNationwide,
+        work_model: workModel || undefined,
+        job_type: jobType || undefined,
+        platform: platform || undefined,
+        sort,
+        days: tab === "expired" ? days : undefined,
+        q: debouncedSearch || undefined,
+        page,
+        limit,
+      });
+      setJobs(data.items);
+      setTotal(data.total);
+      setTotalPages(data.total_pages);
+      setHasNext(data.has_next);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Backend API sunucusuna ulaşılamadı.";
+      setApiError(
+        `Backend API bağlantısı kurulamadı (${getApiBaseUrl()}). ${message}`
+      );
+      setJobs([]);
+      setTotal(0);
+      setTotalPages(0);
+      setHasNext(false);
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    tab,
+    previewMode,
+    department,
+    city,
+    includeNationwide,
+    workModel,
+    jobType,
+    platform,
+    sort,
+    days,
+    debouncedSearch,
+    page,
+  ]);
+
+  useEffect(() => {
+    loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    loadJobs();
+  }, [loadJobs]);
+
+  const openDetail = async (job: JobSummary) => {
+    setSelectedJob(job);
+    setJobDetail(null);
+    setDetailError(null);
+
+    if (previewMode) {
+      const found = SAMPLE_JOBS.find((s) => s.id === job.id) || null;
+      setJobDetail(found);
+      return;
+    }
+
+    setDetailLoading(true);
+    try {
+      const detail = await fetchJobDetail(job.id);
+      setJobDetail(detail);
+    } catch (err) {
+      setDetailError(
+        err instanceof Error ? err.message : "İlan detayı yüklenemedi."
+      );
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const resetFilters = () => {
+    setDepartment("");
+    setCity("");
+    setIncludeNationwide(true);
+    setWorkModel("");
+    setJobType("");
+    setPlatform("");
+    setDays(30);
+    setSort(mapSortForTab("", tab));
+    setSearchInput("");
+    setDebouncedSearch("");
+    setPage(1);
+  };
+
+  const activeChips = useMemo(() => {
+    const list: { key: string; label: string; clear: () => void }[] = [];
+    if (department) {
+      list.push({
+        key: "dept",
+        label: `Bölüm: ${department}`,
+        clear: () => {
+          setDepartment("");
+          setPage(1);
+        },
+      });
+    }
+    if (debouncedSearch.trim()) {
+      list.push({
+        key: "q",
+        label: `Arama: "${debouncedSearch.trim()}"`,
+        clear: () => {
+          setSearchInput("");
+          setDebouncedSearch("");
+          setPage(1);
+        },
+      });
+    }
+    if (city.trim()) {
+      list.push({
+        key: "city",
+        label: `Şehir: ${city.trim()}`,
+        clear: () => {
+          setCity("");
+          setPage(1);
+        },
+      });
+    }
+    if (workModel) {
+      list.push({
+        key: "wm",
+        label: `Çalışma: ${workModel}`,
+        clear: () => {
+          setWorkModel("");
+          setPage(1);
+        },
+      });
+    }
+    if (jobType) {
+      list.push({
+        key: "jt",
+        label: `Tür: ${jobType}`,
+        clear: () => {
+          setJobType("");
+          setPage(1);
+        },
+      });
+    }
+    if (platform) {
+      list.push({
+        key: "platform",
+        label: `Platform: ${platform}`,
+        clear: () => {
+          setPlatform("");
+          setPage(1);
+        },
+      });
+    }
+    if (tab === "expired" && days !== 30) {
+      list.push({
+        key: "days",
+        label: `Son ${days} gün`,
+        clear: () => {
+          setDays(30);
+          setPage(1);
+        },
+      });
+    }
+    return list;
+  }, [department, debouncedSearch, city, workModel, jobType, platform, tab, days]);
+
+  const savedEntries = useMemo(() => Object.values(savedMap), [savedMap]);
+  const filteredSavedJobs = useMemo(
+    () =>
+      filterAndSortJobs(
+        savedEntries.map((e) => e.job),
+        {
+          department,
+          city,
+          includeNationwide,
+          workModel,
+          jobType,
+          platform,
+          search: debouncedSearch,
+          sort,
+        }
+      ),
+    [
+      savedEntries,
+      department,
+      city,
+      includeNationwide,
+      workModel,
+      jobType,
+      platform,
+      debouncedSearch,
+      sort,
+    ]
+  );
+  const displayedJobs = tab === "saved" ? filteredSavedJobs : jobs;
+
+  const platformOptions = useMemo(() => {
+    const apiPlatforms = filterOptions?.platforms?.map((p) => p.name).filter(Boolean) ?? [];
+    return apiPlatforms.length > 0 ? apiPlatforms : PLATFORMS;
+  }, [filterOptions]);
+
+  const cityOptions = useMemo(() => {
+    const apiCities = filterOptions?.cities?.filter(Boolean) ?? [];
+    return apiCities.length > 0 ? apiCities : CITIES;
+  }, [filterOptions]);
+
+  const workModelOptions = useMemo(() => {
+    const apiWorkModels = filterOptions?.work_models?.filter(Boolean) ?? [];
+    return apiWorkModels.length > 0 ? apiWorkModels : WORK_MODELS;
+  }, [filterOptions]);
+
+  const jobTypeOptions = useMemo(() => {
+    const apiJobTypes = filterOptions?.job_types?.filter(Boolean) ?? [];
+    return apiJobTypes.length > 0 ? apiJobTypes : JOB_TYPES;
+  }, [filterOptions]);
+
+  const sortOptions = useMemo(
+    () => getSortOptionsForTab(tab, filterOptions?.sort_options),
+    [tab, filterOptions]
+  );
+
+  const departmentPills = useMemo(() => {
+    if (tab === "active") {
+      return categories?.categories || [];
+    }
+    return DEPARTMENTS.map((name) => ({ name, count: 0 }));
+  }, [tab, categories]);
+
+  const handleSaveApiConfig = async () => {
+    setApiUrlStatus("Test ediliyor...");
+    const target = apiUrlInput.trim().replace(/\/+$/, "") || getDefaultApiUrl();
+    try {
+      const h = await fetchHealth(target);
+      setApiBaseUrl(target);
+      setPreviewMode(false);
+      setHealth(h);
+      const [cats, filters] = await Promise.all([
+        fetchCategories(target),
+        fetchFilters(target).catch(() => null),
+      ]);
+      setCategories(cats);
+      setFilterOptions(filters);
+      setApiUrlStatus(`Bağlandı: ${h.active_jobs} aktif ilan`);
+      setTimeout(() => {
+        setApiModalOpen(false);
+        setApiUrlStatus(null);
+      }, 700);
+    } catch {
+      setApiUrlStatus("Bu adresten yanıt alınamadı. URL'yi veya sunucuyu kontrol edin.");
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="wrap app-header__inner">
+          <div className="app-header__left">
+            <Link href="/" className="brand-link">
+              <BrandMark size={26} />
+              <span>Staj Radar</span>
+            </Link>
+
+            <nav className="app-nav-pills" aria-label="Bölüm geçişi">
+              <Link href="/" className="app-nav-pill">
+                Tanıtım
+              </Link>
+              <Link href="/ilanlar" className="app-nav-pill app-nav-pill--active">
+                İlanlar
+              </Link>
+            </nav>
+          </div>
+
+          <div className="app-header__right">
+            {health && (
+              <div className="health-chip" aria-live="polite">
+                <span className="health-dot" aria-hidden="true" />
+                <span>
+                  {previewMode ? "Önizleme" : "Canlı"} · <strong className="mono">{health.active_jobs}</strong> aktif
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => {
+                setApiUrlInput(getApiBaseUrl());
+                setApiUrlStatus(null);
+                setApiModalOpen(true);
+              }}
+              aria-label="API sunucu ayarları"
+              title="API sunucu ayarları"
+            >
+              <Server size={18} />
+            </button>
+
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+
+      <main className="wrap app-main">
+        {/* Offline / Preview Banner */}
+        {(apiError || previewMode) && (
+          <div className="banner-notice" role="status">
+            <span>
+              {previewMode
+                ? "Şu anda örnek önizleme verisi görüntüleniyor. Canlı veritabanı için FastAPI sunucusunu başlatabilirsiniz."
+                : `${apiError} Backend'i başlatmak için: python3 main.py --api`}
+            </span>
+            <div style={{ display: "flex", gap: 8 }}>
+              {previewMode ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }}
+                  onClick={() => setPreviewMode(false)}
+                >
+                  <RefreshCw size={14} /> Canlı API&apos;ye bağlan
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }}
+                    onClick={loadJobs}
+                  >
+                    <RefreshCw size={14} /> Yeniden dene
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }}
+                    onClick={() => setPreviewMode(true)}
+                  >
+                    Önizleme verisiyle incele
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Top Toolbar */}
+        <div className="explorer-toolbar">
+          <div className="segmented-tabs" role="tablist" aria-label="İlan görünümü">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "active"}
+              className={`segmented-tab ${tab === "active" ? "segmented-tab--active" : ""}`}
+              onClick={() => {
+                setTab("active");
+                setSort((prev) => mapSortForTab(prev, "active"));
+                setPage(1);
+              }}
+            >
+              Aktif İlanlar
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "expired"}
+              className={`segmented-tab ${tab === "expired" ? "segmented-tab--active" : ""}`}
+              onClick={() => {
+                setTab("expired");
+                setSort((prev) => mapSortForTab(prev, "expired"));
+                setPage(1);
+              }}
+            >
+              Son 30 Günde Kapananlar
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "saved"}
+              className={`segmented-tab ${tab === "saved" ? "segmented-tab--active" : ""}`}
+              onClick={() => {
+                setTab("saved");
+                setSort((prev) => mapSortForTab(prev, "saved"));
+                setPage(1);
+              }}
+            >
+              Kaydedilenler ({savedEntries.length})
+            </button>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span className="muted" style={{ fontSize: 13.5 }}>
+              {tab === "saved"
+                ? savedRefreshing
+                  ? "Kayıtlar güncelleniyor..."
+                  : activeChips.length > 0
+                  ? `${displayedJobs.length} / ${savedEntries.length} kayıtlı ilan`
+                  : `${savedEntries.length} kayıtlı ilan`
+                : loading
+                ? "İlanlar yükleniyor..."
+                : `Toplam ${total} ilan`}
+            </span>
+
+            <button
+              type="button"
+              className="btn btn-secondary mobile-filter-toggle"
+              aria-expanded={mobileFiltersOpen}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+            >
+              <SlidersHorizontal size={15} />
+              <span>Filtreler</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Department Pills */}
+        <div className="dept-scroll" role="group" aria-label="Bölüm filtreleri">
+          <button
+            type="button"
+            onClick={() => {
+              setDepartment("");
+              setPage(1);
+            }}
+            className={`dept-pill ${department === "" ? "dept-pill--active" : ""}`}
+          >
+            <span>Tümü</span>
+            {tab === "active" && (
+              <span className="dept-pill__count">{categories?.total_active_jobs ?? 0}</span>
+            )}
+          </button>
+          {departmentPills.map((cat) => (
+            <button
+              key={cat.name}
+              type="button"
+              onClick={() => {
+                setDepartment((prev) => (prev === cat.name ? "" : cat.name));
+                setPage(1);
+              }}
+              className={`dept-pill ${department === cat.name ? "dept-pill--active" : ""}`}
+            >
+              <span>{cat.name}</span>
+              {tab === "active" && <span className="dept-pill__count">{cat.count}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="explorer-layout">
+          {/* Sidebar Filters */}
+          <aside
+            className={`filter-sidebar ${mobileFiltersOpen ? "filter-sidebar--open" : ""}`}
+            aria-label="Filtre paneli"
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 500 }}>
+                Filtreler
+              </span>
+              {activeChips.length > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  style={{
+                    border: 0,
+                    background: "transparent",
+                    color: "var(--accent)",
+                    fontSize: 13,
+                    fontWeight: 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  Temizle
+                </button>
+              )}
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-search" className="filter-label">
+                Anahtar Kelime
+              </label>
+              <div style={{ position: "relative" }}>
+                <input
+                  id="explorer-search"
+                  type="search"
+                  className="input-control"
+                  style={{ paddingLeft: 34 }}
+                  placeholder="Pozisyon, şirket, Python..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+                <Search
+                  size={15}
+                  style={{
+                    position: "absolute",
+                    left: 11,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "var(--muted)",
+                    pointerEvents: "none",
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-city" className="filter-label">
+                Şehir
+              </label>
+              <input
+                id="explorer-city"
+                type="text"
+                list="explorer-city-list"
+                className="input-control"
+                placeholder="Ör. İstanbul, Ankara"
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setPage(1);
+                }}
+              />
+              <datalist id="explorer-city-list">
+                {cityOptions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 13,
+                  color: "var(--muted)",
+                  marginTop: 4,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeNationwide}
+                  onChange={(e) => {
+                    setIncludeNationwide(e.target.checked);
+                    setPage(1);
+                  }}
+                />
+                <span>Tüm Türkiye ilanları dahil</span>
+              </label>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-work-model" className="filter-label">
+                Çalışma Şekli
+              </label>
+              <select
+                id="explorer-work-model"
+                className="input-control"
+                value={workModel}
+                onChange={(e) => {
+                  setWorkModel(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tümü</option>
+                {workModelOptions.map((wm) => (
+                  <option key={wm} value={wm}>
+                    {wm}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-job-type" className="filter-label">
+                İlan Türü
+              </label>
+              <select
+                id="explorer-job-type"
+                className="input-control"
+                value={jobType}
+                onChange={(e) => {
+                  setJobType(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tümü</option>
+                {jobTypeOptions.map((jt) => (
+                  <option key={jt} value={jt}>
+                    {jt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-platform" className="filter-label">
+                Platform
+              </label>
+              <select
+                id="explorer-platform"
+                className="input-control"
+                value={platform}
+                onChange={(e) => {
+                  setPlatform(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tümü</option>
+                {platformOptions.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-sort" className="filter-label">
+                Sıralama
+              </label>
+              <select
+                id="explorer-sort"
+                className="input-control"
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value);
+                  setPage(1);
+                }}
+              >
+                {sortOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {SORT_LABELS[opt] ?? opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {tab === "expired" && (
+              <div className="filter-field">
+                <label htmlFor="explorer-days" className="filter-label">
+                  Kapanış Aralığı
+                </label>
+                <select
+                  id="explorer-days"
+                  className="input-control"
+                  value={days}
+                  onChange={(e) => {
+                    setDays(Number(e.target.value));
+                    setPage(1);
+                  }}
+                >
+                  <option value={7}>Son 7 gün</option>
+                  <option value={14}>Son 14 gün</option>
+                  <option value={30}>Son 30 gün</option>
+                </select>
+              </div>
+            )}
+          </aside>
+
+          {/* Main Grid Area */}
+          <div>
+            {activeChips.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.clear}
+                    className="badge badge--accent"
+                    style={{
+                      border: 0,
+                      padding: "6px 11px",
+                      gap: 6,
+                      cursor: "pointer",
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <span>{chip.label}</span>
+                    <X size={13} />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {loading ? (
+              <div className="jobs-grid">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="job-card"
+                    style={{ minHeight: 210, background: "var(--surface-alt)" }}
+                  />
+                ))}
+              </div>
+            ) : displayedJobs.length === 0 ? (
+              <div
+                style={{
+                  background: "var(--surface)",
+                  border: "1px dashed var(--line-strong)",
+                  borderRadius: "var(--r-lg)",
+                  padding: "48px 24px",
+                  textAlign: "center",
+                }}
+              >
+                <p style={{ fontSize: 16, fontWeight: 500 }}>
+                  {tab === "saved" && savedEntries.length === 0
+                    ? "Henüz kaydettiğiniz bir ilan yok."
+                    : tab === "saved"
+                    ? "Seçili filtrelere uygun kayıtlı ilan bulunamadı."
+                    : "Seçili filtrelere uygun ilan bulunamadı."}
+                </p>
+                <p className="muted" style={{ marginTop: 6, fontSize: 14 }}>
+                  {tab === "saved" && savedEntries.length === 0
+                    ? "İlan kartlarındaki kaydet simgesine basarak başvurularınızı burada takip edebilirsiniz."
+                    : "Filtreleri temizleyip tekrar deneyebilirsiniz."}
+                </p>
+                {activeChips.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ marginTop: 16 }}
+                    onClick={resetFilters}
+                  >
+                    Filtreleri temizle
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="jobs-grid">
+                {displayedJobs.map((job) => (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    savedStatus={savedMap[job.id]?.status}
+                    onOpenDetail={openDetail}
+                    onToggleSave={handleToggleSave}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Pagination */}
+            {tab !== "saved" && totalPages > 1 && (
+              <nav
+                aria-label="Sayfalama"
+                style={{
+                  marginTop: 28,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 14,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={page <= 1}
+                  onClick={() => {
+                    setPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  ← Önceki
+                </button>
+                <span className="mono muted" style={{ fontSize: 13.5 }}>
+                  Sayfa {page} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!hasNext}
+                  onClick={() => {
+                    setPage((p) => p + 1);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  Sonraki →
+                </button>
+              </nav>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Detail Drawer */}
+      <JobDetailDrawer
+        job={selectedJob}
+        detail={jobDetail}
+        loading={detailLoading}
+        error={detailError}
+        savedStatus={selectedJob ? savedMap[selectedJob.id]?.status : undefined}
+        onClose={() => setSelectedJob(null)}
+        onToggleSave={handleToggleSave}
+        onChangeStatus={handleChangeStatus}
+      />
+
+      {/* API Config Modal */}
+      {apiModalOpen && (
+        <div
+          className="drawer-backdrop"
+          style={{ justifyContent: "center", alignItems: "center", padding: 20 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="API Sunucu Ayarları"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setApiModalOpen(false);
+          }}
+        >
+          <div
+            style={{
+              width: "min(440px, 100%)",
+              background: "var(--surface)",
+              border: "1px solid var(--line-strong)",
+              borderRadius: "var(--r-lg)",
+              padding: 24,
+              boxShadow: "var(--shadow-lg)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 500 }}>
+                API Sunucu Adresi
+              </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setApiModalOpen(false)}
+                aria-label="Kapat"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="muted" style={{ fontSize: 14 }}>
+              FastAPI backend servisinizin adresini girin. Varsayılan adres:{" "}
+              <code className="mono">http://127.0.0.1:8000</code>
+            </p>
+
+            <input
+              type="url"
+              className="input-control mono"
+              value={apiUrlInput}
+              onChange={(e) => setApiUrlInput(e.target.value)}
+              placeholder="http://127.0.0.1:8000"
+            />
+
+            {apiUrlStatus && (
+              <p style={{ fontSize: 13.5, color: "var(--accent)", fontWeight: 500 }}>
+                {apiUrlStatus}
+              </p>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setApiUrlInput(getDefaultApiUrl())}
+              >
+                Varsayılana dön
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleSaveApiConfig}
+              >
+                Test et ve kaydet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

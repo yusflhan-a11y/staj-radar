@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import {
+  fetchFilters,
+  fetchJobs,
+  getDefaultMobileApiUrl,
+} from "@/services/api";
+import {
+  countActiveFilters,
+  createInitialFilters,
+  filterAndSortPreviewJobs,
+  mapSortForTab,
+} from "@/services/filters";
+import {
+  SAMPLE_CATEGORIES,
+  SAMPLE_FILTER_OPTIONS,
+  SAMPLE_HEALTH,
+  SAMPLE_JOBS,
+} from "@/services/sampleData";
+import { getJobPlatforms, isSafeHttpUrl } from "@/services/url";
+
+test("fetchFilters requests GET /filters and returns parsed options", async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  const payload = {
+    platforms: [
+      { name: "Youthall", count: 5 },
+      { name: "Toptalent", count: 2 },
+    ],
+    cities: ["Ankara", "İstanbul"],
+    work_models: ["Hibrit", "Ofiste"],
+    job_types: ["Stajyer"],
+    sort_options: ["newest", "deadline_asc", "deadline_desc", "company_asc"],
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const res = await fetchFilters("http://127.0.0.1:8000/");
+    assert.deepEqual(calls, ["http://127.0.0.1:8000/filters"]);
+    assert.deepEqual(res, payload);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchJobs serializes platform, sort, and days properly for active and expired tabs", async () => {
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  const emptyPage = {
+    total: 0,
+    page: 1,
+    limit: 20,
+    total_pages: 0,
+    has_next: false,
+    items: [],
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(JSON.stringify(emptyPage), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    await fetchJobs({
+      baseUrl: "http://127.0.0.1:8000",
+      tab: "active",
+      department: "Bilgisayar & Yazılım",
+      city: "İstanbul",
+      includeNationwide: false,
+      workModel: "Hibrit",
+      jobType: "Stajyer",
+      platform: "Toptalent",
+      sort: "deadline_asc",
+      days: 7,
+      q: "python",
+      page: 2,
+      limit: 15,
+    });
+
+    const activeUrl = new URL(calls[0]);
+    assert.equal(activeUrl.pathname, "/jobs");
+    assert.equal(activeUrl.searchParams.get("platform"), "Toptalent");
+    assert.equal(activeUrl.searchParams.get("sort"), "deadline_asc");
+    assert.equal(activeUrl.searchParams.get("days"), null);
+    assert.equal(activeUrl.searchParams.get("include_nationwide"), "false");
+    assert.equal(activeUrl.searchParams.get("page"), "2");
+
+    await fetchJobs({
+      baseUrl: "http://127.0.0.1:8000",
+      tab: "expired",
+      platform: "Youthall",
+      sort: "expired_desc",
+      days: 14,
+    });
+
+    const expiredUrl = new URL(calls[1]);
+    assert.equal(expiredUrl.pathname, "/jobs/expired");
+    assert.equal(expiredUrl.searchParams.get("platform"), "Youthall");
+    assert.equal(expiredUrl.searchParams.get("sort"), "expired_desc");
+    assert.equal(expiredUrl.searchParams.get("days"), "14");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchJobs throws on HTTP errors", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("Internal Error", { status: 500 })) as typeof fetch;
+  try {
+    await assert.rejects(
+      () => fetchJobs({ baseUrl: "http://127.0.0.1:8000", tab: "active" }),
+      /HTTP 500/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("getDefaultMobileApiUrl switches between android emulator and ios/default", () => {
+  const g = globalThis as { __RN_MOCK_PLATFORM__?: { OS: string } };
+  if (g.__RN_MOCK_PLATFORM__) {
+    g.__RN_MOCK_PLATFORM__.OS = "android";
+    assert.equal(getDefaultMobileApiUrl(), "http://10.0.2.2:8000");
+    g.__RN_MOCK_PLATFORM__.OS = "ios";
+    assert.equal(getDefaultMobileApiUrl(), "http://127.0.0.1:8000");
+  } else {
+    assert.equal(getDefaultMobileApiUrl(), "http://127.0.0.1:8000");
+  }
+});
+
+test("isSafeHttpUrl allows http/https and blocks unsafe or malformed URLs", () => {
+  assert.equal(isSafeHttpUrl("https://www.youthall.com/tr/jobs/1"), true);
+  assert.equal(isSafeHttpUrl("http://192.168.1.10:8000"), true);
+  assert.equal(isSafeHttpUrl("  https://toptalent.co/ilan  "), true);
+  assert.equal(isSafeHttpUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeHttpUrl("data:text/html,<script>"), false);
+  assert.equal(isSafeHttpUrl("file:///etc/passwd"), false);
+  assert.equal(isSafeHttpUrl("tel:+905551112233"), false);
+  assert.equal(isSafeHttpUrl("not-a-url"), false);
+  assert.equal(isSafeHttpUrl(""), false);
+  assert.equal(isSafeHttpUrl(null), false);
+});
+
+test("getJobPlatforms merges primary and unique alternate platforms", () => {
+  assert.deepEqual(
+    getJobPlatforms({
+      source_platform: "Youthall",
+      alternate_sources: [
+        { platform: "Toptalent", url: "https://toptalent.co/1" },
+        { platform: "Youthall", url: "https://youthall.com/dup" },
+      ],
+    }),
+    ["Youthall", "Toptalent"]
+  );
+});
+
+test("filter helpers map sort on tab switch, count active filters, and filter preview jobs", () => {
+  assert.equal(mapSortForTab("newest", "expired"), "expired_desc");
+  assert.equal(mapSortForTab("expired_desc", "active"), "newest");
+  assert.equal(mapSortForTab("deadline_asc", "expired"), "deadline_asc");
+  assert.equal(mapSortForTab("company_asc", "active"), "company_asc");
+
+  const activeFilters = createInitialFilters("active");
+  assert.equal(countActiveFilters(activeFilters, "active"), 0);
+  assert.equal(
+    countActiveFilters({ ...activeFilters, platform: "Toptalent", sort: "company_asc" }, "active"),
+    2
+  );
+
+  const expiredFilters = createInitialFilters("expired");
+  assert.equal(countActiveFilters(expiredFilters, "expired"), 0);
+  assert.equal(countActiveFilters({ ...expiredFilters, days: 7 }, "expired"), 1);
+
+  const toptalentJobs = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...activeFilters, platform: "Toptalent" },
+    "active",
+    ""
+  );
+  assert.equal(toptalentJobs.length, 1);
+  assert.equal(toptalentJobs[0].id, 102);
+
+  const expired7 = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...expiredFilters, days: 7 },
+    "expired",
+    "",
+    Date.parse("2026-12-07T00:00:00Z")
+  );
+  assert.equal(expired7.length, 0);
+
+  const expired14 = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...expiredFilters, days: 14 },
+    "expired",
+    "",
+    Date.parse("2026-12-07T00:00:00Z")
+  );
+  assert.equal(expired14.length, 1);
+  assert.equal(expired14[0].id, 109);
+});
+
+test("sampleData consistency and typo fix", () => {
+  assert.equal(SAMPLE_JOBS[0].title, "A Yetenek 3.0 Genç Yetenek Programı");
+  const activeCount = SAMPLE_JOBS.filter((j) => j.is_active).length;
+  const expiredCount = SAMPLE_JOBS.filter((j) => !j.is_active).length;
+  assert.equal(SAMPLE_HEALTH.active_jobs, activeCount);
+  assert.equal(SAMPLE_HEALTH.expired_jobs, expiredCount);
+  assert.equal(SAMPLE_HEALTH.total_jobs, SAMPLE_JOBS.length);
+  assert.equal(SAMPLE_CATEGORIES.total_active_jobs, activeCount);
+  const sumCatCounts = SAMPLE_CATEGORIES.categories.reduce((acc, c) => acc + c.count, 0);
+  assert.equal(sumCatCounts, activeCount);
+  assert.ok(SAMPLE_FILTER_OPTIONS.platforms.length >= 2);
+  assert.ok(SAMPLE_FILTER_OPTIONS.sort_options.includes("newest"));
+});
+
+test("ThemeContext defaults to system and app.json assets exist", () => {
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+  const themeSrc = fs.readFileSync(
+    path.join(mobileRoot, "src/theme/ThemeContext.tsx"),
+    "utf8"
+  );
+  assert.match(themeSrc, /useState<ThemeMode>\("system"\)/);
+
+  const appJson = JSON.parse(
+    fs.readFileSync(path.join(mobileRoot, "app.json"), "utf8")
+  );
+  assert.equal(appJson.expo.userInterfaceStyle, "automatic");
+  for (const rel of [
+    appJson.expo.icon,
+    appJson.expo.splash?.image,
+    appJson.expo.android?.adaptiveIcon?.foregroundImage,
+    appJson.expo.web?.favicon,
+  ]) {
+    assert.ok(rel && fs.existsSync(path.join(mobileRoot, rel)), `Missing asset: ${rel}`);
+  }
+});

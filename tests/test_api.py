@@ -1,10 +1,11 @@
+from datetime import date, datetime, timedelta
 import unittest
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from src.api import create_app
-from src.db import JobRepository, create_db_engine, init_db
+from src.db import JobRecord, JobRepository, create_db_engine, init_db
 from src.models.job import RawJobListing
 from src.pipeline import JobPipeline
 
@@ -199,6 +200,136 @@ class TestApiEndpoints(unittest.TestCase):
         detail_resp = self.client.get(f"/jobs/{item['id']}")
         self.assertEqual(detail_resp.status_code, 200)
         self.assertEqual(detail_resp.json()["alternate_sources"], item["alternate_sources"])
+
+    def test_api_city_filter_boundary_matching(self) -> None:
+        now = datetime.now()
+        with self.repo.session_factory() as session:
+            session.add_all(
+                [
+                    JobRecord(
+                        title="Safranbolu Pozisyonu",
+                        company_name="SafCo",
+                        job_url="https://example.com/api-city/1",
+                        location="Safranbolu",
+                        all_locations=None,
+                        source_platform="Youthall",
+                        is_active=True,
+                        scraped_at=now,
+                    ),
+                    JobRecord(
+                        title="Gümüşhane Pozisyonu",
+                        company_name="GumCo",
+                        job_url="https://example.com/api-city/2",
+                        location="Gümüşhane",
+                        all_locations=None,
+                        source_platform="Youthall",
+                        is_active=True,
+                        scraped_at=now,
+                    ),
+                    JobRecord(
+                        title="Okumuş Pozisyonu",
+                        company_name="OkuCo",
+                        job_url="https://example.com/api-city/3",
+                        location="Okumuş",
+                        all_locations=None,
+                        source_platform="Youthall",
+                        is_active=True,
+                        scraped_at=now,
+                    ),
+                    JobRecord(
+                        title="Akarsu Pozisyonu",
+                        company_name="AkarCo",
+                        job_url="https://example.com/api-city/4",
+                        location="Akarsu",
+                        all_locations=None,
+                        source_platform="Youthall",
+                        is_active=True,
+                        scraped_at=now,
+                    ),
+                    JobRecord(
+                        title="İstanbul Avrupa Pozisyonu",
+                        company_name="AvrupaCo",
+                        job_url="https://example.com/api-city/5",
+                        location="İstanbul Avrupa",
+                        all_locations=None,
+                        source_platform="Toptalent",
+                        is_active=True,
+                        scraped_at=now,
+                    ),
+                ]
+            )
+            session.commit()
+
+        for false_city in ("Bolu", "Muş", "Kars"):
+            with self.subTest(city=false_city):
+                resp = self.client.get(
+                    "/jobs", params={"city": false_city, "include_nationwide": False}
+                )
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json()["total"], 0)
+
+        ist_resp = self.client.get(
+            "/jobs", params={"city": "İstanbul", "include_nationwide": False}
+        )
+        self.assertEqual(ist_resp.status_code, 200)
+        ist_companies = {item["company_name"] for item in ist_resp.json()["items"]}
+        self.assertIn("Alpha Tech", ist_companies)
+        self.assertIn("AvrupaCo", ist_companies)
+
+        ank_resp = self.client.get(
+            "/jobs", params={"city": "Ankara", "include_nationwide": False}
+        )
+        self.assertEqual(ank_resp.status_code, 200)
+        ank_companies = {item["company_name"] for item in ank_resp.json()["items"]}
+        self.assertIn("Alpha Tech", ank_companies)
+
+    def test_get_job_detail_refreshes_expired_and_purges_old(self) -> None:
+        engine = create_db_engine("sqlite:///:memory:")
+        init_db(engine)
+        sf = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        repo = JobRepository(sf)
+
+        recent_past = date.today() - timedelta(days=5)
+        old_past = date.today() - timedelta(days=45)
+        now = datetime.now()
+
+        with sf() as session:
+            recent_rec = JobRecord(
+                title="Yeni Kapanmış İlan",
+                company_name="RecentExp Co",
+                job_url="https://example.com/exp/recent",
+                application_deadline=recent_past.strftime("%d.%m.%Y"),
+                deadline_date=recent_past,
+                source_platform="Youthall",
+                is_active=True,  # DB'de başlangıçta aktif işaretli
+                scraped_at=now,
+            )
+            old_rec = JobRecord(
+                title="Çok Eski Kapanmış İlan",
+                company_name="OldExp Co",
+                job_url="https://example.com/exp/old",
+                application_deadline=old_past.strftime("%d.%m.%Y"),
+                deadline_date=old_past,
+                source_platform="Youthall",
+                is_active=True,  # DB'de başlangıçta aktif işaretli (>30 gün geçmiş)
+                scraped_at=now,
+            )
+            session.add_all([recent_rec, old_rec])
+            session.commit()
+            recent_id = recent_rec.id
+            old_id = old_rec.id
+
+        app = create_app(repository=repo, refresh_interval_seconds=0)
+        with TestClient(app) as client:
+            # Önce başka endpoint çağırmadan doğrudan GET /jobs/{id} ile tazelemeyi doğrula
+            recent_resp = client.get(f"/jobs/{recent_id}")
+            self.assertEqual(recent_resp.status_code, 200)
+            self.assertFalse(recent_resp.json()["is_active"])
+
+            old_resp = client.get(f"/jobs/{old_id}")
+            self.assertEqual(old_resp.status_code, 404)
+
+        engine.dispose()
 
 
 if __name__ == "__main__":

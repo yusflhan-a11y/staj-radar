@@ -58,9 +58,27 @@ def _ensure_columns(target_engine: Engine) -> None:
                     logger.info(f"[DB] Yeni sütun eklendi: {table_name}.{col_name}")
 
 
+def _ensure_indexes(target_engine: Engine) -> None:
+    """Sonradan eklenen sütunlara ait eksik SQLAlchemy indekslerini oluşturur."""
+    inspector = inspect(target_engine)
+    existing_tables = set(inspector.get_table_names())
+    if "jobs" not in existing_tables:
+        return
+
+    existing_indexes = {
+        idx["name"] for idx in inspector.get_indexes("jobs") if idx.get("name")
+    }
+    jobs_table = Base.metadata.tables["jobs"]
+    for idx in jobs_table.indexes:
+        if idx.name and idx.name not in existing_indexes:
+            idx.create(bind=target_engine, checkfirst=True)
+            logger.info(f"[DB] Eksik indeks oluşturuldu: jobs.{idx.name}")
+
+
 def init_db(db_engine: Optional[Engine] = None) -> None:
-    """Veritabanı tabloları yoksa oluşturur, varsa eksik yeni sütunları tamamlar."""
+    """Veritabanı tabloları yoksa oluşturur, varsa eksik yeni sütun ve indeksleri tamamlar."""
     target_engine = db_engine or engine
     Base.metadata.create_all(bind=target_engine)
     _ensure_columns(target_engine)
+    _ensure_indexes(target_engine)
     logger.info(f"[DB] Veritabanı hazırlandı: {target_engine.url}")

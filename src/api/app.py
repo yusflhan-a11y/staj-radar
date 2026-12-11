@@ -203,6 +203,7 @@ def create_app(
     @api.get("/jobs/{job_id}", response_model=JobDetailResponse, tags=["İlanlar"])
     def get_job_detail(job_id: int) -> JobDetailResponse:
         """Tek bir ilanın tam açıklamasını ve tüm detaylarını döndürür."""
+        maybe_refresh_expired()
         record = repo.get_job_by_id(job_id)
         if record is None:
             raise HTTPException(status_code=404, detail="İlan bulunamadı.")

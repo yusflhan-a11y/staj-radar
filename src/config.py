@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class Settings:
-    APP_NAME: str = os.getenv("APP_NAME", "Job Aggregator")
+    APP_NAME: str = os.getenv("APP_NAME", "Job & Internship Aggregator")
     DEBUG: bool = os.getenv("DEBUG", "True").lower() == "true"
     USER_AGENT: str = os.getenv(
         "USER_AGENT",

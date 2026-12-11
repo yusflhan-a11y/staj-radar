@@ -27,6 +27,11 @@ WORK_MODEL_MAP: Dict[str, str] = {
 }
 
 
+def _tr_lower(text: str) -> str:
+    """Türkçe büyük harfleri ('İ' -> 'i', 'I' -> 'ı') Unicode birleşik nokta üretmeden küçültür."""
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
 class YouthallScraper(BaseScraper):
     """
     Youthall üzerindeki iş ve staj ilanlarını toplayan scraper.
@@ -137,7 +142,7 @@ class YouthallScraper(BaseScraper):
             cleaned = token.strip(" ,|")
             if not cleaned:
                 continue
-            lowered = cleaned.lower()
+            lowered = _tr_lower(cleaned)
             if lowered in WORK_MODEL_MAP:
                 model = WORK_MODEL_MAP[lowered]
                 if model not in seen_models:
@@ -199,7 +204,7 @@ class YouthallScraper(BaseScraper):
             elif "fa-clock" in icon_classes:
                 application_deadline = text
             elif "fa-map-marker" in icon_classes:
-                lowered = text.lower()
+                lowered = _tr_lower(text)
                 if lowered in WORK_MODEL_MAP:
                     work_model = WORK_MODEL_MAP[lowered]
                 else:
@@ -245,7 +250,7 @@ class YouthallScraper(BaseScraper):
             if not dt or not dd:
                 continue
 
-            label = " ".join(dt.get_text(" ", strip=True).split()).replace("İ", "i").lower()
+            label = _tr_lower(" ".join(dt.get_text(" ", strip=True).split()))
 
             if any(k in label for k in ("lokasyon", "location")):
                 # '+80 şehir daha' yazan <summary> etiketini ayıklayıp parçaları virgülle birleştir
@@ -362,11 +367,16 @@ class YouthallScraper(BaseScraper):
 
                 page_listings, next_url = self._parse_page(html)
                 if not page_listings:
-                    had_fetch_or_parse_error = True
-                    logger.warning(
-                        f"[{self.platform_name}] Sayfa {page_num} indirildi fakat 0 ilan ayrıştırıldı "
-                        "(site HTML yapısı değişmiş olabilir); tarama güvenli şekilde kısmi işaretlendi."
-                    )
+                    if page_num == 1:
+                        had_fetch_or_parse_error = True
+                        logger.warning(
+                            f"[{self.platform_name}] Sayfa 1 indirildi fakat 0 ilan ayrıştırıldı "
+                            "(site HTML yapısı değişmiş olabilir); tarama güvenli şekilde kısmi işaretlendi."
+                        )
+                    else:
+                        logger.info(
+                            f"[{self.platform_name}] Sayfa {page_num} boş döndü; liste sonuna ulaşıldı."
+                        )
                     break
 
                 added_count = 0

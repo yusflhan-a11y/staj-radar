@@ -2,9 +2,12 @@ from datetime import date, datetime, timedelta
 import unittest
 from unittest.mock import MagicMock, patch
 
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
-from src.db import JobRepository, create_db_engine, init_db, parse_deadline_date
+from src.db import JobRecord, JobRepository, create_db_engine, init_db, parse_deadline_date
+from src.db.models import Base
+from src.db.session import _MIGRATION_COLUMNS
 from src.models.job import RawJobListing
 from src.pipeline import JobPipeline
 from src.scheduler import FULL_SYNC_STATE_KEY, YouthallWatcher
@@ -215,6 +218,172 @@ class TestRepositoryAndSafetyGuards(unittest.TestCase):
         watcher = YouthallWatcher(repository=self.repo)
         self.assertFalse(watcher.needs_full_sync(now + timedelta(hours=1)))
         self.assertTrue(watcher.needs_full_sync(now + timedelta(hours=25)))
+
+    def test_city_filter_boundary_matching(self) -> None:
+        """Şehir filtresi alt-dizge (substring) hatası yapmadan sınır-duyarlı eşleşmeli."""
+        sf = self.repo.session_factory
+        now = datetime.now()
+        with sf() as session:
+            # all_locations=None iken bile JobRecord.location üzerinde sınır kontrolü çalışmalı
+            records = [
+                JobRecord(
+                    title="Safranbolu İlanı",
+                    company_name="SafCo",
+                    job_url="https://example.com/city/1",
+                    location="Safranbolu",
+                    all_locations=None,
+                    source_platform="Youthall",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+                JobRecord(
+                    title="Gümüşhane İlanı",
+                    company_name="GumCo",
+                    job_url="https://example.com/city/2",
+                    location="Gümüşhane",
+                    all_locations=None,
+                    source_platform="Youthall",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+                JobRecord(
+                    title="Okumuş İlanı",
+                    company_name="OkuCo",
+                    job_url="https://example.com/city/3",
+                    location="Okumuş",
+                    all_locations=None,
+                    source_platform="Youthall",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+                JobRecord(
+                    title="Akarsu İlanı",
+                    company_name="AkarCo",
+                    job_url="https://example.com/city/4",
+                    location="Akarsu",
+                    all_locations=None,
+                    source_platform="Youthall",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+                JobRecord(
+                    title="Çok Şehirli Özet İlanı",
+                    company_name="MultiCityCo",
+                    job_url="https://example.com/city/5",
+                    location="İstanbul, Ankara (+3 şehir)",
+                    all_locations=None,
+                    source_platform="Youthall",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+                JobRecord(
+                    title="Avrupa Yakası İlanı",
+                    company_name="AvrupaCo",
+                    job_url="https://example.com/city/6",
+                    location="İstanbul Avrupa",
+                    all_locations=None,
+                    source_platform="Toptalent",
+                    is_active=True,
+                    scraped_at=now,
+                ),
+            ]
+            session.add_all(records)
+            session.commit()
+
+        # Yanlış pozitif alt-dizge eşleşmeleri dönmemeli
+        _, bolu_total = self.repo.search_jobs(city="Bolu", include_nationwide=False)
+        self.assertEqual(bolu_total, 0)
+
+        _, mus_total = self.repo.search_jobs(city="Muş", include_nationwide=False)
+        self.assertEqual(mus_total, 0)
+
+        _, kars_total = self.repo.search_jobs(city="Kars", include_nationwide=False)
+        self.assertEqual(kars_total, 0)
+
+        # Özet (+3 şehir) ve yaka niteleyicili (İstanbul Avrupa) lokasyonlar eşleşmeli
+        ankara_items, ankara_total = self.repo.search_jobs(
+            city="Ankara", include_nationwide=False
+        )
+        self.assertEqual(ankara_total, 1)
+        self.assertEqual(ankara_items[0].company_name, "MultiCityCo")
+
+        ist_items, ist_total = self.repo.search_jobs(
+            city="İstanbul", include_nationwide=False
+        )
+        self.assertEqual(ist_total, 2)
+        self.assertEqual({r.company_name for r in ist_items}, {"MultiCityCo", "AvrupaCo"})
+
+    def test_legacy_db_migration_ensures_columns_and_indexes(self) -> None:
+        """Eski şemalı jobs tablosuna init_db tüm sütunları ve indeksleri eksiksiz eklemeli."""
+        legacy_engine = create_db_engine("sqlite:///:memory:")
+        try:
+            with legacy_engine.begin() as conn:
+                conn.execute(
+                    text(
+                        """
+                        CREATE TABLE jobs (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            title VARCHAR(512) NOT NULL,
+                            company_name VARCHAR(255) NOT NULL,
+                            company_logo_url VARCHAR(1024),
+                            job_url VARCHAR(1024) NOT NULL UNIQUE,
+                            location VARCHAR(255),
+                            work_model VARCHAR(100),
+                            job_type VARCHAR(100),
+                            short_summary TEXT,
+                            application_deadline VARCHAR(100),
+                            department_category VARCHAR(150),
+                            source_platform VARCHAR(100) NOT NULL,
+                            scraped_at DATETIME NOT NULL,
+                            created_at DATETIME NOT NULL,
+                            updated_at DATETIME NOT NULL
+                        )
+                        """
+                    )
+                )
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO jobs (
+                            title, company_name, job_url, source_platform,
+                            scraped_at, created_at, updated_at
+                        ) VALUES (
+                            'Legacy Staj', 'Legacy Co', 'https://example.com/legacy/1',
+                            'Youthall', '2026-12-01 10:00:00',
+                            '2026-12-01 10:00:00', '2026-12-01 10:00:00'
+                        )
+                        """
+                    )
+                )
+
+            init_db(legacy_engine)
+
+            inspector = inspect(legacy_engine)
+            actual_cols = {col["name"] for col in inspector.get_columns("jobs")}
+            for expected_col in _MIGRATION_COLUMNS["jobs"]:
+                self.assertIn(expected_col, actual_cols, f"Eksik sütun: {expected_col}")
+
+            actual_indexes = {
+                idx["name"] for idx in inspector.get_indexes("jobs") if idx.get("name")
+            }
+            expected_indexes = {
+                idx.name for idx in Base.metadata.tables["jobs"].indexes if idx.name
+            }
+            self.assertTrue(expected_indexes)
+            for idx_name in expected_indexes:
+                self.assertIn(idx_name, actual_indexes, f"Eksik indeks: {idx_name}")
+
+            legacy_repo = JobRepository(
+                sessionmaker(bind=legacy_engine, autoflush=False, autocommit=False)
+            )
+            # Mükerrer yoksa dedup_key doldurup 0 döndürmeli, ikinci çağrıda da 0 dönmeli
+            self.assertEqual(legacy_repo.deduplicate_existing_jobs(), 0)
+            self.assertEqual(legacy_repo.deduplicate_existing_jobs(), 0)
+            saved = legacy_repo.get_jobs(active_only=False)
+            self.assertEqual(len(saved), 1)
+            self.assertIsNotNone(saved[0].dedup_key)
+        finally:
+            legacy_engine.dispose()
 
 
 if __name__ == "__main__":

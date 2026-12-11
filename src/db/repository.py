@@ -57,11 +57,24 @@ def _serialize_alternate_urls(items: List[Dict[str, str]]) -> Optional[str]:
     return json.dumps(items, ensure_ascii=False)
 
 
-def _merge_alternate_source(raw: Optional[str], platform: str, url: str) -> Optional[str]:
+def _merge_alternate_source(
+    raw: Optional[str],
+    platform: str,
+    url: str,
+    primary_url: Optional[str] = None,
+) -> Optional[str]:
     items = parse_alternate_urls(raw)
-    clean_url = url.strip()
-    clean_platform = platform.strip()
-    if clean_url and clean_platform and all(it["url"] != clean_url for it in items):
+    clean_primary = (primary_url or "").strip()
+    if clean_primary:
+        items = [it for it in items if it["url"] != clean_primary]
+    clean_url = (url or "").strip()
+    clean_platform = (platform or "").strip()
+    if (
+        clean_url
+        and clean_platform
+        and clean_url != clean_primary
+        and all(it["url"] != clean_url for it in items)
+    ):
         items.append({"platform": clean_platform, "url": clean_url})
     return _serialize_alternate_urls(items)
 
@@ -366,8 +379,34 @@ class JobRepository:
             record.location = _prefer_richer(record.location, location)
             record.all_locations = _prefer_richer(record.all_locations, all_locations_str)
 
-        effective_deadline_str = _prefer_richer(application_deadline, record.application_deadline)
-        effective_deadline_date = parsed_deadline or record.deadline_date
+        if parsed_deadline is not None and record.deadline_date is not None:
+            if is_cross_platform:
+                if parsed_deadline > record.deadline_date:
+                    effective_deadline_str = application_deadline
+                    effective_deadline_date = parsed_deadline
+                elif record.deadline_date > parsed_deadline:
+                    effective_deadline_str = record.application_deadline
+                    effective_deadline_date = record.deadline_date
+                else:
+                    effective_deadline_str = _prefer_richer(
+                        record.application_deadline, application_deadline
+                    )
+                    effective_deadline_date = record.deadline_date
+            else:
+                effective_deadline_str = application_deadline
+                effective_deadline_date = parsed_deadline
+        elif parsed_deadline is not None:
+            effective_deadline_str = application_deadline
+            effective_deadline_date = parsed_deadline
+        elif record.deadline_date is not None:
+            effective_deadline_str = record.application_deadline
+            effective_deadline_date = record.deadline_date
+        else:
+            effective_deadline_str = _prefer_richer(
+                application_deadline, record.application_deadline
+            )
+            effective_deadline_date = None
+
         effective_is_active = (
             effective_deadline_date is None or effective_deadline_date >= today
         )
@@ -377,7 +416,10 @@ class JobRepository:
 
         if is_cross_platform:
             record.alternate_urls = _merge_alternate_source(
-                record.alternate_urls, source_platform, url_str
+                record.alternate_urls,
+                source_platform,
+                url_str,
+                primary_url=record.job_url,
             )
         else:
             record.source_platform = source_platform
@@ -439,20 +481,84 @@ class JobRepository:
         today = date.today()
 
         with self.session_factory() as session:
-            existing_records = list(session.scalars(select(JobRecord)).all())
+            key_rows = session.execute(
+                select(
+                    JobRecord.id,
+                    JobRecord.company_name,
+                    JobRecord.title,
+                    JobRecord.dedup_key,
+                    JobRecord.job_url,
+                    JobRecord.alternate_urls,
+                ).order_by(JobRecord.id.asc())
+            ).all()
+
+            id_by_url: Dict[str, int] = {}
+            id_by_alt_url: Dict[str, int] = {}
+            id_by_dedup_key: Dict[str, int] = {}
+            candidates_by_norm_company: Dict[str, List[Tuple[int, str, str]]] = defaultdict(list)
+
+            for row_id, c_name, r_title, raw_dkey, j_url, alt_raw in key_rows:
+                dkey = raw_dkey or build_dedup_key(c_name, r_title)
+                if not raw_dkey:
+                    session.execute(
+                        update(JobRecord).where(JobRecord.id == row_id).values(dedup_key=dkey)
+                    )
+                id_by_url[j_url] = row_id
+                id_by_dedup_key.setdefault(dkey, row_id)
+                candidates_by_norm_company[normalize_company_name(c_name)].append(
+                    (row_id, c_name, r_title)
+                )
+                for alt in parse_alternate_urls(alt_raw):
+                    id_by_alt_url[alt["url"]] = row_id
+
+            matched_ids: Set[int] = set()
+            for job in jobs:
+                url_str = str(job.job_url)
+                if url_str in id_by_url:
+                    matched_ids.add(id_by_url[url_str])
+                    continue
+                if url_str in id_by_alt_url:
+                    matched_ids.add(id_by_alt_url[url_str])
+                    continue
+                job_dedup_key = build_dedup_key(job.company_name, job.title)
+                if job_dedup_key in id_by_dedup_key:
+                    matched_ids.add(id_by_dedup_key[job_dedup_key])
+                    continue
+                norm_company = normalize_company_name(job.company_name)
+                for cand_id, cand_company, cand_title in candidates_by_norm_company.get(
+                    norm_company, []
+                ):
+                    if are_fuzzy_duplicate(
+                        job.company_name, job.title, cand_company, cand_title
+                    ):
+                        matched_ids.add(cand_id)
+                        break
+
             by_url: Dict[str, JobRecord] = {}
             by_alt_url: Dict[str, JobRecord] = {}
             by_dedup_key: Dict[str, JobRecord] = {}
             by_norm_company: Dict[str, List[JobRecord]] = defaultdict(list)
 
-            for rec in existing_records:
-                if not rec.dedup_key:
-                    rec.dedup_key = build_dedup_key(rec.company_name, rec.title)
-                by_url[rec.job_url] = rec
-                by_dedup_key.setdefault(rec.dedup_key, rec)
-                by_norm_company[normalize_company_name(rec.company_name)].append(rec)
-                for alt in parse_alternate_urls(rec.alternate_urls):
-                    by_alt_url[alt["url"]] = rec
+            if matched_ids:
+                sorted_matched_ids = sorted(matched_ids)
+                existing_records: List[JobRecord] = []
+                for i in range(0, len(sorted_matched_ids), 500):
+                    chunk = sorted_matched_ids[i : i + 500]
+                    existing_records.extend(
+                        session.scalars(
+                            select(JobRecord)
+                            .where(JobRecord.id.in_(chunk))
+                            .order_by(JobRecord.id.asc())
+                        ).all()
+                    )
+                for rec in existing_records:
+                    if not rec.dedup_key:
+                        rec.dedup_key = build_dedup_key(rec.company_name, rec.title)
+                    by_url[rec.job_url] = rec
+                    by_dedup_key.setdefault(rec.dedup_key, rec)
+                    by_norm_company[normalize_company_name(rec.company_name)].append(rec)
+                    for alt in parse_alternate_urls(rec.alternate_urls):
+                        by_alt_url[alt["url"]] = rec
 
             now = datetime.now()
             for job in jobs:
@@ -578,29 +684,71 @@ class JobRepository:
         today = date.today()
 
         with self.session_factory() as session:
-            records = list(
-                session.scalars(
-                    select(JobRecord).order_by(JobRecord.is_active.desc(), JobRecord.id.asc())
-                ).all()
-            )
-            by_dedup_key: Dict[str, JobRecord] = {}
-            by_norm_company: Dict[str, List[JobRecord]] = defaultdict(list)
+            rows = session.execute(
+                select(
+                    JobRecord.id,
+                    JobRecord.company_name,
+                    JobRecord.title,
+                    JobRecord.dedup_key,
+                ).order_by(JobRecord.is_active.desc(), JobRecord.id.asc())
+            ).all()
+            by_dedup_key: Dict[str, int] = {}
+            by_norm_company: Dict[str, List[Tuple[int, str, str]]] = defaultdict(list)
+            duplicate_pairs: List[Tuple[int, int]] = []
+            null_dedup_updates: List[Tuple[int, str]] = []
 
-            for rec in records:
-                rec_key = rec.dedup_key or build_dedup_key(rec.company_name, rec.title)
-                rec.dedup_key = rec_key
-                norm_company = normalize_company_name(rec.company_name)
+            for row_id, company_name, title, existing_dedup_key in rows:
+                rec_key = existing_dedup_key or build_dedup_key(company_name, title)
+                if not existing_dedup_key:
+                    null_dedup_updates.append((row_id, rec_key))
+                norm_company = normalize_company_name(company_name)
 
-                canonical: Optional[JobRecord] = by_dedup_key.get(rec_key)
-                if canonical is None:
-                    for candidate in by_norm_company.get(norm_company, []):
+                canonical_id: Optional[int] = by_dedup_key.get(rec_key)
+                if canonical_id is None:
+                    for cand_id, cand_company, cand_title in by_norm_company.get(
+                        norm_company, []
+                    ):
                         if are_fuzzy_duplicate(
-                            rec.company_name, rec.title, candidate.company_name, candidate.title
+                            company_name, title, cand_company, cand_title
                         ):
-                            canonical = candidate
+                            canonical_id = cand_id
                             break
 
-                if canonical is not None and canonical.id != rec.id:
+                if canonical_id is not None and canonical_id != row_id:
+                    duplicate_pairs.append((canonical_id, row_id))
+                else:
+                    by_dedup_key.setdefault(rec_key, row_id)
+                    by_norm_company[norm_company].append((row_id, company_name, title))
+
+            if not duplicate_pairs and not null_dedup_updates:
+                return 0
+
+            dup_id_set = {dup_id for _, dup_id in duplicate_pairs}
+            for row_id, rec_key in null_dedup_updates:
+                if row_id not in dup_id_set:
+                    session.execute(
+                        update(JobRecord)
+                        .where(JobRecord.id == row_id)
+                        .values(dedup_key=rec_key)
+                    )
+
+            if duplicate_pairs:
+                ids_to_load = sorted({cid for cid, _ in duplicate_pairs} | dup_id_set)
+                records_by_id: Dict[int, JobRecord] = {}
+                for i in range(0, len(ids_to_load), 500):
+                    chunk = ids_to_load[i : i + 500]
+                    for rec in session.scalars(
+                        select(JobRecord).where(JobRecord.id.in_(chunk))
+                    ).all():
+                        records_by_id[rec.id] = rec
+
+                for canonical_id, dup_id in duplicate_pairs:
+                    canonical = records_by_id[canonical_id]
+                    rec = records_by_id[dup_id]
+                    rec_key = canonical.dedup_key or build_dedup_key(
+                        canonical.company_name, canonical.title
+                    )
+                    canonical.dedup_key = rec_key
                     self._merge_payload_into_record(
                         canonical,
                         title=rec.title,
@@ -625,15 +773,19 @@ class JobRepository:
                         now=now,
                         today=today,
                     )
+                    canonical_url = (canonical.job_url or "").strip()
                     for alt in parse_alternate_urls(rec.alternate_urls):
+                        alt_url = alt.get("url", "").strip()
+                        if not alt_url or alt_url == canonical_url:
+                            continue
                         canonical.alternate_urls = _merge_alternate_source(
-                            canonical.alternate_urls, alt["platform"], alt["url"]
+                            canonical.alternate_urls,
+                            alt["platform"],
+                            alt_url,
+                            primary_url=canonical_url,
                         )
                     session.delete(rec)
                     merged_count += 1
-                else:
-                    by_dedup_key.setdefault(rec_key, rec)
-                    by_norm_company[norm_company].append(rec)
 
             session.commit()
 
@@ -726,52 +878,120 @@ class JobRepository:
 
         now = datetime.now()
         with self.session_factory() as session:
-            current_active_total = int(
-                session.scalar(
-                    select(func.count(JobRecord.id)).where(
+            candidate_rows = session.execute(
+                select(
+                    JobRecord.id,
+                    JobRecord.source_platform,
+                    JobRecord.job_url,
+                    JobRecord.alternate_urls,
+                ).where(
+                    JobRecord.is_active.is_(True),
+                    or_(
                         JobRecord.source_platform == source_platform,
-                        JobRecord.is_active.is_(True),
-                    )
+                        JobRecord.alternate_urls.is_not(None),
+                    ),
                 )
-                or 0
-            )
-            would_deactivate = int(
-                session.scalar(
-                    select(func.count(JobRecord.id)).where(
-                        JobRecord.source_platform == source_platform,
-                        JobRecord.is_active.is_(True),
-                        JobRecord.job_url.notin_(active_url_set),
-                    )
+            ).all()
+
+            total_on_platform = 0
+            missing_on_platform = 0
+            affected_ids: List[int] = []
+
+            for row_id, primary_platform, primary_url, alt_raw in candidate_rows:
+                alts = parse_alternate_urls(alt_raw)
+                plat_urls: List[str] = []
+                if primary_platform == source_platform:
+                    plat_urls.append(primary_url)
+                for alt in alts:
+                    if alt["platform"] == source_platform:
+                        plat_urls.append(alt["url"])
+
+                if not plat_urls:
+                    continue
+
+                total_on_platform += 1
+                if not any(u in active_url_set for u in plat_urls):
+                    missing_on_platform += 1
+
+                has_dead_primary = (
+                    primary_platform == source_platform and primary_url not in active_url_set
                 )
-                or 0
-            )
+                has_dead_alt = any(
+                    alt["platform"] == source_platform and alt["url"] not in active_url_set
+                    for alt in alts
+                )
+                if has_dead_primary or has_dead_alt:
+                    affected_ids.append(row_id)
 
             if (
                 not force
-                and current_active_total >= min_active_for_guard
-                and (would_deactivate / current_active_total) > max_deactivation_ratio
+                and total_on_platform >= min_active_for_guard
+                and (missing_on_platform / total_on_platform) > max_deactivation_ratio
             ):
                 logger.warning(
-                    f"[DB] [{source_platform}] GÜVENLİK KORUMASI: Tek turda {current_active_total} aktif ilanın "
-                    f"{would_deactivate} tanesi ({would_deactivate / current_active_total:.0%}) pasif yapılacaktı. "
+                    f"[DB] [{source_platform}] GÜVENLİK KORUMASI: Tek turda {total_on_platform} aktif ilanın "
+                    f"{missing_on_platform} tanesi ({missing_on_platform / total_on_platform:.0%}) pasif yapılacaktı. "
                     "Site HTML yapısı değişmiş olabileceğinden toplu pasifleme iptal edildi!"
                 )
                 return None
 
-            result = session.execute(
-                update(JobRecord)
-                .where(
-                    JobRecord.source_platform == source_platform,
-                    JobRecord.is_active.is_(True),
-                    JobRecord.job_url.notin_(active_url_set),
-                )
-                .values(
-                    is_active=False,
-                    expired_at=func.coalesce(JobRecord.expired_at, now),
-                    updated_at=now,
-                )
+            if not affected_ids:
+                return 0
+
+            existing_primary_urls: Set[str] = set(
+                session.scalars(select(JobRecord.job_url)).all()
             )
-            deactivated = int(result.rowcount or 0)
+            sorted_affected_ids = sorted(affected_ids)
+            affected_records: List[JobRecord] = []
+            for i in range(0, len(sorted_affected_ids), 500):
+                chunk = sorted_affected_ids[i : i + 500]
+                affected_records.extend(
+                    session.scalars(
+                        select(JobRecord)
+                        .where(JobRecord.id.in_(chunk))
+                        .order_by(JobRecord.id.asc())
+                    ).all()
+                )
+
+            deactivated = 0
+            for rec in affected_records:
+                alts = parse_alternate_urls(rec.alternate_urls)
+                remaining_alts = [
+                    alt
+                    for alt in alts
+                    if not (
+                        alt["platform"] == source_platform
+                        and alt["url"] not in active_url_set
+                    )
+                ]
+                alts_changed = len(remaining_alts) != len(alts)
+
+                if rec.source_platform == source_platform and rec.job_url not in active_url_set:
+                    promotable_idx: Optional[int] = None
+                    for idx, alt in enumerate(remaining_alts):
+                        if alt["url"] not in existing_primary_urls:
+                            promotable_idx = idx
+                            break
+
+                    if promotable_idx is not None:
+                        promoted = remaining_alts.pop(promotable_idx)
+                        existing_primary_urls.add(promoted["url"])
+                        rec.source_platform = promoted["platform"]
+                        rec.job_url = promoted["url"]
+                        rec.alternate_urls = _serialize_alternate_urls(remaining_alts)
+                        rec.is_active = True
+                        rec.updated_at = now
+                    else:
+                        if alts_changed:
+                            rec.alternate_urls = _serialize_alternate_urls(remaining_alts)
+                        rec.is_active = False
+                        rec.expired_at = rec.expired_at or now
+                        rec.updated_at = now
+                        deactivated += 1
+                elif alts_changed:
+                    rec.alternate_urls = _serialize_alternate_urls(remaining_alts)
+                    rec.updated_at = now
+
             session.commit()
 
         if deactivated:
@@ -834,10 +1054,15 @@ class JobRepository:
             padded_all_loc = (
                 literal(", ") + func.coalesce(JobRecord.all_locations, "") + literal(", ")
             )
+            padded_loc = (
+                literal(", ") + func.coalesce(JobRecord.location, "") + literal(", ")
+            )
             city_conditions = []
             for v in variants:
                 city_conditions.append(padded_all_loc.contains(f", {v}, "))
-                city_conditions.append(func.coalesce(JobRecord.location, "").contains(v))
+                city_conditions.append(padded_loc.contains(f", {v}, "))
+                city_conditions.append(padded_loc.contains(f", {v} (+"))
+                city_conditions.append(padded_loc.contains(f", {v} "))
             if include_nationwide:
                 city_conditions.append(JobRecord.location == "Tüm Türkiye")
             stmt = stmt.where(or_(*city_conditions))

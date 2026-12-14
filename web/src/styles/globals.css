@@ -1374,7 +1374,7 @@ button, input, select {
   gap: 16px;
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1440px) {
   .jobs-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1470,10 +1470,32 @@ button, input, select {
   font-weight: 600;
 }
 
+.job-card__meta-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .job-card__company {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-card__source {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  border-left: 1px solid var(--line-strong);
+  padding-left: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  letter-spacing: 0.01em;
 }
 
 .job-card__title {
@@ -1508,9 +1530,28 @@ button, input, select {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
+}
+
+.job-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.job-card__deadline {
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.job-card__deadline--urgent {
+  color: var(--danger-ink);
+  font-weight: 600;
 }
 
 .badge {

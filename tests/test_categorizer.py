@@ -143,6 +143,52 @@ class TestCategorizer(unittest.TestCase):
         ):
             self.assertIn(expected_dept, eligible_s)
 
+    def test_focused_roles_do_not_leak_unrelated_departments(self) -> None:
+        """Odaklı tek-rol ilanları yan kelimeler yüzünden Bilgisayar & Yazılım filtresine sızmamalı."""
+        non_cs_jobs = [
+            _make_job(
+                "New Graduates 2027: Purchases Manager",
+                summary="Passion for analytics and strategic procurement.",
+                full_description="Procurement analytics, supply chain, and supplier strategy.",
+            ),
+            _make_job(
+                "Business Development (Intern)",
+                source_department="İş Geliştirme",
+                summary="Retail intelligence and ERP workflows for sales teams.",
+                full_description="ERP workflows, SQL insights, sales tracking, and customer growth.",
+            ),
+            _make_job(
+                "Long-Term Intern – Risk and Internal Audit",
+                source_department="Denetim",
+                full_description="Internal audit, financial risk, SAP reporting, and IT controls.",
+            ),
+            _make_job(
+                "Future Commencer Summer Internship Program / Design",
+                full_description="End to end UI/UX design processes alongside software and cloud teams.",
+            ),
+            _make_job(
+                "Video & AI Content Creator Intern",
+                full_description="Short-form video production, Reels, TikTok, AI-powered visual design.",
+            ),
+        ]
+        for job in non_cs_jobs:
+            with self.subTest(title=job.title):
+                _, eligible = categorize_job_details(job)
+                self.assertNotIn("Bilgisayar & Yazılım", eligible)
+
+        # Gerçek hibrit ve gerçek IT/Yazılım ilanları hâlâ eşleşmeli
+        real_cs = _make_job("IT Infrastructure Internship", source_department="Bilgi Teknolojileri")
+        self.assertIn("Bilgisayar & Yazılım", categorize_job_details(real_cs)[1])
+
+        hybrid_cs = _make_job(
+            "Software & Frontend Developer / UI/UX Intern",
+            full_description="Build React, TypeScript web interfaces and Figma design systems.",
+        )
+        hybrid_primary, hybrid_eligible = categorize_job_details(hybrid_cs)
+        self.assertEqual(hybrid_primary, "Bilgisayar & Yazılım")
+        self.assertIn("Bilgisayar & Yazılım", hybrid_eligible)
+        self.assertIn("Tasarım & Medya", hybrid_eligible)
+
 
 if __name__ == "__main__":
     unittest.main()

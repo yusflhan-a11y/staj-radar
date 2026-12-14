@@ -893,7 +893,7 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
     searchable_dept = "" if (is_missing_dept or dept_lower in GENERIC_SOURCE_DEPARTMENTS) else source_dept
 
     primary_scores: List[Tuple[int, int, str]] = []
-    eligible_scores: List[Tuple[int, str]] = []
+    category_stats: Dict[str, Tuple[int, int, int, int, int]] = {}
 
     for category, (exact_words, phrases) in DEPARTMENT_RULES.items():
         title_hits = _count_matches(title_text, exact_words, phrases)
@@ -901,12 +901,8 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
         summary_hits = _count_matches(summary_text, exact_words, phrases)
         full_hits = _count_matches(full_text, exact_words, phrases)
 
-        # Arka planda filtreleme için uygun bölüm mü?
-        # Başlıkta, kaynak departmanda veya özette geçtiyse ya da tam açıklamada en az 2 kez
-        # geçtiyse bu bölüm öğrencisinin karşısına çıkabilir.
-        if title_hits >= 1 or dept_hits >= 1 or summary_hits >= 1 or full_hits >= 2:
-            bg_score = (title_hits * 5) + (dept_hits * 4) + (summary_hits * 2) + full_hits
-            eligible_scores.append((bg_score, category))
+        bg_score = (title_hits * 5) + (dept_hits * 4) + (summary_hits * 2) + full_hits
+        category_stats[category] = (title_hits, dept_hits, summary_hits, full_hits, bg_score)
 
         # Görünen ana etiket puanı
         eff_dept_hits = 0 if is_generic_dept else dept_hits
@@ -917,6 +913,7 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
             primary_scores.append((total_score, strong_score, category))
 
     # Görünen ana etiketi belirle
+    best_total = 0
     if not primary_scores:
         primary_category = DEFAULT_CATEGORY
     else:
@@ -927,6 +924,24 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
             primary_category = DEFAULT_CATEGORY
         else:
             primary_category = best_category
+
+    # Arka plandaki uygun bölümleri belirle:
+    # - Genel / Çok Disiplinli programlarda (veya kaynak departman jenerik/çoklu ise)
+    #   ilan birden fazla bölüme açık olduğundan çoklu eşleşmeleri koru.
+    # - Odaklı tek-rol ilanlarında açıklama metnindeki yan kelimelerle alakasız
+    #   bölümlere taşmayı engelle; yalnızca ana bölüm, kaynak departmandaki açık
+    #   bölümler veya başlıkta güçlü (en iyi skorun >= %60'ı) hibrit roller kalsın.
+    eligible_scores: List[Tuple[int, str]] = []
+    allow_broad_multi = primary_category == DEFAULT_CATEGORY or is_generic_dept
+    for category, (title_hits, dept_hits, summary_hits, full_hits, bg_score) in category_stats.items():
+        if allow_broad_multi:
+            if title_hits >= 1 or dept_hits >= 1 or summary_hits >= 1 or full_hits >= 2:
+                eligible_scores.append((bg_score, category))
+        else:
+            if category == primary_category:
+                eligible_scores.append((bg_score, category))
+            elif dept_hits >= 1 or (title_hits >= 1 and bg_score >= best_total * 0.6):
+                eligible_scores.append((bg_score, category))
 
     # Arka plandaki uygun bölümleri puana göre sırala
     eligible_scores.sort(key=lambda item: item[0], reverse=True)

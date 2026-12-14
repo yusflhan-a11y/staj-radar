@@ -399,6 +399,7 @@ export default function ExploreScreen() {
         renderItem={({ item }) => (
           <JobCard
             job={item}
+            selectedDepartment={filters.department}
             savedStatus={savedMap[item.id]?.status}
             onToggleSave={() => toggleSave(item)}
             onPress={() =>

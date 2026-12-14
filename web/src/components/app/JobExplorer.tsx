@@ -976,6 +976,7 @@ export function JobExplorer() {
                   <JobCard
                     key={job.id}
                     job={job}
+                    selectedDepartment={department}
                     savedStatus={savedMap[job.id]?.status}
                     onOpenDetail={openDetail}
                     onToggleSave={handleToggleSave}

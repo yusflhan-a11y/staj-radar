@@ -8,6 +8,7 @@ import { ApplicationStatus, JobSummary } from "@/types/job";
 
 interface JobCardProps {
   job: JobSummary;
+  selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
   onOpenDetail: (job: JobSummary) => void;
   onToggleSave: (job: JobSummary) => void;
@@ -37,7 +38,13 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
   interview: "Mülakat",
 };
 
-export function JobCard({ job, savedStatus, onOpenDetail, onToggleSave }: JobCardProps) {
+export function JobCard({
+  job,
+  selectedDepartment,
+  savedStatus,
+  onOpenDetail,
+  onToggleSave,
+}: JobCardProps) {
   const [logoBroken, setLogoBroken] = useState(false);
   const logoUrl = safeHttpUrl(job.company_logo_url);
   const applyHref = safeHttpUrl(job.job_url);
@@ -51,6 +58,13 @@ export function JobCard({ job, savedStatus, onOpenDetail, onToggleSave }: JobCar
   );
   const remaining = job.is_active ? daysRemaining(job.application_deadline) : null;
   const isUrgent = remaining !== null && remaining >= 0 && remaining <= 3;
+  const departmentLabel = job.department_category
+    ? selectedDepartment && job.department_category !== selectedDepartment
+      ? job.department_category === "Genel / Çok Disiplinli"
+        ? `${selectedDepartment} · Çok Disiplinli`
+        : `${job.department_category} (+${selectedDepartment})`
+      : job.department_category
+    : null;
 
   return (
     <article
@@ -74,8 +88,15 @@ export function JobCard({ job, savedStatus, onOpenDetail, onToggleSave }: JobCar
             )}
           </div>
 
-          <div style={{ minWidth: 0 }}>
-            <p className="job-card__company">{job.company_name}</p>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="job-card__meta-top">
+              <p className="job-card__company">{job.company_name}</p>
+              {platforms.length > 0 && (
+                <span className="job-card__source mono" title="İlan kaynağı">
+                  {platforms.join(" + ")}
+                </span>
+              )}
+            </div>
             <h2
               className="job-card__title"
               onClick={() => onOpenDetail(job)}
@@ -106,22 +127,7 @@ export function JobCard({ job, savedStatus, onOpenDetail, onToggleSave }: JobCar
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {!job.is_active && <span className="badge badge--danger">Süresi Doldu</span>}
-        {job.department_category && (
-          <span className="badge badge--accent">{job.department_category}</span>
-        )}
-        {platforms.map((platform) => (
-          <span
-            key={platform}
-            className="badge"
-            style={{
-              background: "var(--surface-alt)",
-              border: "1px solid var(--line)",
-              color: "var(--muted)",
-            }}
-          >
-            {platform}
-          </span>
-        ))}
+        {departmentLabel && <span className="badge badge--accent">{departmentLabel}</span>}
         {savedStatus && (
           <span className="badge badge--success">{STATUS_LABELS[savedStatus]}</span>
         )}
@@ -141,13 +147,14 @@ export function JobCard({ job, savedStatus, onOpenDetail, onToggleSave }: JobCar
 
       <div className="job-card__footer">
         <span
-          className={isUrgent ? "badge badge--warn mono" : "muted mono"}
-          style={{ fontSize: 12 }}
+          className={`job-card__deadline mono ${
+            isUrgent ? "job-card__deadline--urgent" : "muted"
+          }`}
         >
           Son: {job.application_deadline || "Bilinmiyor"}
         </span>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="job-card__actions">
           <button
             type="button"
             className="btn btn-secondary"

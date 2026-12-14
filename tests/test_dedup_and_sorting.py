@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import json
 import unittest
 
@@ -622,6 +622,8 @@ class TestSortingAndFilterOptions(unittest.TestCase):
         init_db(self.engine)
         self.repo = JobRepository(sessionmaker(bind=self.engine, autoflush=False, autocommit=False))
 
+        future_near = (date.today() + timedelta(days=5)).strftime("%d.%m.%Y")
+        future_far = (date.today() + timedelta(days=20)).strftime("%d.%m.%Y")
         jobs = JobPipeline().process(
             [
                 RawJobListing(
@@ -632,7 +634,7 @@ class TestSortingAndFilterOptions(unittest.TestCase):
                     all_locations=["Ankara"],
                     work_model="Ofiste",
                     job_type="Tam Zamanlı",
-                    application_deadline="29.12.2026",
+                    application_deadline=future_far,
                     source_platform="Youthall",
                 ),
                 RawJobListing(
@@ -643,7 +645,7 @@ class TestSortingAndFilterOptions(unittest.TestCase):
                     all_locations=["İstanbul"],
                     work_model="Hibrit / Uzaktan",
                     job_type="Stajyer",
-                    application_deadline="12.12.2026",
+                    application_deadline=future_near,
                     source_platform="Toptalent",
                 ),
                 RawJobListing(

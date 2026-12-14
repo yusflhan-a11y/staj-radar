@@ -1380,3 +1380,37 @@ class JobRepository:
             "job_types": sorted(job_types_set, key=_turkish_lower),
             "sort_options": list(ACTIVE_SORT_OPTIONS),
         }
+
+    def recategorize_all_jobs(self) -> int:
+        """
+        Veritabanındaki tüm ilanları güncel categorizer kurallarına göre yeniden
+        sınıflandırır; yalnızca kategorisi veya uygun bölümleri değişen kayıtları günceller.
+        """
+        from src.models.job import RawJobListing
+        from src.pipeline.categorizer import categorize_job_details
+
+        updated_count = 0
+        with self.session_factory() as session:
+            records = list(session.scalars(select(JobRecord)).all())
+            for record in records:
+                raw_job = RawJobListing(
+                    title=record.title,
+                    company_name=record.company_name,
+                    job_url=record.job_url,
+                    short_summary=record.short_summary,
+                    full_description=record.full_description,
+                    source_department=record.source_department,
+                    source_platform=record.source_platform,
+                )
+                primary_cat, eligible_list = categorize_job_details(raw_job)
+                eligible_str = ", ".join(eligible_list)
+                if (
+                    record.department_category != primary_cat
+                    or (record.eligible_departments or "") != eligible_str
+                ):
+                    record.department_category = primary_cat
+                    record.eligible_departments = eligible_str
+                    updated_count += 1
+            if updated_count:
+                session.commit()
+        return updated_count

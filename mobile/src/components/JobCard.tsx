@@ -9,9 +9,20 @@ import { ApplicationStatus, JobSummary } from "@/types/job";
 
 interface JobCardProps {
   job: JobSummary;
+  selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
   onPress: () => void;
   onToggleSave: () => void;
+}
+
+function daysRemaining(deadline: string | null): number | null {
+  if (!deadline || deadline === "Bilinmiyor") return null;
+  const match = deadline.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (!match) return null;
+  const target = new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
@@ -20,12 +31,27 @@ const STATUS_LABELS: Record<ApplicationStatus, string> = {
   interview: "Mülakat",
 };
 
-export function JobCard({ job, savedStatus, onPress, onToggleSave }: JobCardProps) {
+export function JobCard({
+  job,
+  selectedDepartment,
+  savedStatus,
+  onPress,
+  onToggleSave,
+}: JobCardProps) {
   const { colors } = useTheme();
   const platforms = getJobPlatforms(job);
   const facts = [job.location, job.work_model, job.job_type].filter(
     (v) => Boolean(v) && v !== "Bilinmiyor"
   );
+  const remaining = job.is_active ? daysRemaining(job.application_deadline) : null;
+  const isUrgent = remaining !== null && remaining >= 0 && remaining <= 3;
+  const departmentLabel = job.department_category
+    ? selectedDepartment && job.department_category !== selectedDepartment
+      ? job.department_category === "Genel / Çok Disiplinli"
+        ? `${selectedDepartment} · Çok Disiplinli`
+        : `${job.department_category} (+${selectedDepartment})`
+      : job.department_category
+    : null;
 
   return (
     <Pressable
@@ -43,9 +69,19 @@ export function JobCard({ job, savedStatus, onPress, onToggleSave }: JobCardProp
         <View style={styles.brandRow}>
           <CompanyLogo logoUrl={job.company_logo_url} companyName={job.company_name} />
           <View style={styles.titleCol}>
-            <Text style={[styles.company, { color: colors.muted }]} numberOfLines={1}>
-              {job.company_name}
-            </Text>
+            <View style={styles.metaTop}>
+              <Text style={[styles.company, { color: colors.muted }]} numberOfLines={1}>
+                {job.company_name}
+              </Text>
+              {platforms.length > 0 && (
+                <Text
+                  style={[styles.sourceText, { color: colors.muted, borderLeftColor: colors.lineStrong }]}
+                  numberOfLines={1}
+                >
+                  {platforms.join(" + ")}
+                </Text>
+              )}
+            </View>
             <Text style={[styles.title, { color: colors.ink }]} numberOfLines={2}>
               {job.title}
             </Text>
@@ -78,18 +114,9 @@ export function JobCard({ job, savedStatus, onPress, onToggleSave }: JobCardProp
             <Text style={[styles.badgeText, { color: colors.dangerInk }]}>Süresi Doldu</Text>
           </View>
         )}
-        {platforms.length > 0 && (
-          <View style={[styles.badge, { backgroundColor: colors.surfaceAlt }]}>
-            <Text style={[styles.badgeText, { color: colors.ink }]}>
-              {platforms.join(" + ")}
-            </Text>
-          </View>
-        )}
-        {job.department_category && (
+        {departmentLabel && (
           <View style={[styles.badge, { backgroundColor: colors.accentSoft }]}>
-            <Text style={[styles.badgeText, { color: colors.accent }]}>
-              {job.department_category}
-            </Text>
+            <Text style={[styles.badgeText, { color: colors.accent }]}>{departmentLabel}</Text>
           </View>
         )}
         {savedStatus && (
@@ -114,7 +141,16 @@ export function JobCard({ job, savedStatus, onPress, onToggleSave }: JobCardProp
       </Text>
 
       <View style={[styles.footer, { borderTopColor: colors.line }]}>
-        <Text style={[styles.deadline, { color: colors.muted }]}>
+        <Text
+          style={[
+            styles.deadline,
+            {
+              color: isUrgent ? colors.dangerInk : colors.muted,
+              fontWeight: isUrgent ? "700" : "500",
+            },
+          ]}
+          numberOfLines={1}
+        >
           Son: {job.application_deadline || "Bilinmiyor"}
         </Text>
         <View style={styles.detailHint}>
@@ -148,9 +184,22 @@ const styles = StyleSheet.create({
   titleCol: {
     flex: 1,
   },
+  metaTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   company: {
     fontSize: 12.5,
     fontWeight: "600",
+    flexShrink: 1,
+  },
+  sourceText: {
+    fontSize: 11,
+    fontWeight: "500",
+    borderLeftWidth: 1,
+    paddingLeft: 8,
+    flexShrink: 0,
   },
   title: {
     marginTop: 2,

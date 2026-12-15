@@ -16,7 +16,7 @@ import {
   SAMPLE_FILTERS,
   SAMPLE_JOBS,
 } from "../src/lib/sampleData";
-import type { JobDetail, JobSummary, SavedJobEntry } from "../src/types/job";
+import { isNewJob, type JobDetail, type JobSummary, type SavedJobEntry } from "../src/types/job";
 
 const WEB_ROOT = fs.existsSync(path.join(process.cwd(), "src/app/page.tsx"))
   ? process.cwd()
@@ -294,4 +294,73 @@ test("root page opens JobExplorer directly without landing chrome", () => {
   assert.ok(!pageSrc.includes("HeroPreview"));
   assert.ok(!explorerSrc.includes(">Tanıtım<"));
   assert.ok(!explorerSrc.includes("app-nav-pills"));
+});
+
+test("isNewJob returns true only for active jobs with created_at within 24 hours", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const baseJob: JobSummary = {
+    ...SAMPLE_JOBS[0],
+    is_active: true,
+    scraped_at: "2026-12-15T11:30:00Z",
+    created_at: "2026-12-15T11:00:00Z",
+  };
+
+  assert.equal(isNewJob(baseJob, now), true);
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-14T12:00:00Z" }, now),
+    true
+  );
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-14T11:59:59Z" }, now),
+    false
+  );
+  assert.equal(isNewJob({ ...baseJob, is_active: false }, now), false);
+  // Must not fall back to scraped_at when created_at is missing or invalid
+  assert.equal(isNewJob({ ...baseJob, created_at: null }, now), false);
+  assert.equal(isNewJob({ ...baseJob, created_at: undefined }, now), false);
+  assert.equal(isNewJob({ ...baseJob, created_at: "invalid-date" }, now), false);
+  // Future timestamps should not count as new
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-15T12:05:00Z" }, now),
+    false
+  );
+});
+
+test("Paket A web contracts: badge--new, persistent filters, ?ilan= link, notes, and hidden jobs", () => {
+  const css = fs.readFileSync(path.join(WEB_ROOT, "src/styles/globals.css"), "utf8");
+  const cardSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/components/app/JobCard.tsx"),
+    "utf8"
+  );
+  const drawerSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/components/app/JobDetailDrawer.tsx"),
+    "utf8"
+  );
+  const explorerSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/components/app/JobExplorer.tsx"),
+    "utf8"
+  );
+
+  assert.ok(css.includes(".badge--new"));
+  assert.ok(css.includes(".badge--note"));
+  assert.ok(css.includes(".hidden-jobs-bar"));
+  assert.ok(cardSrc.includes("isNewJob(job)"));
+  assert.ok(cardSrc.includes("badge--new"));
+  assert.ok(cardSrc.includes("Notlu"));
+  assert.ok(cardSrc.includes('data-tooltip="İlgilenmiyorum (Gizle)"'));
+
+  assert.ok(drawerSrc.includes("/?ilan="));
+  assert.ok(drawerSrc.includes("Paylaşım linki kopyala"));
+  assert.ok(drawerSrc.includes("Link kopyalandı"));
+  assert.ok(drawerSrc.includes("Orijinal İlanda Başvur"));
+  assert.ok(drawerSrc.includes("Kişisel Notum"));
+  assert.ok(drawerSrc.includes("Yalnızca bu cihazda saklanır"));
+  assert.ok(drawerSrc.includes("Notu temizle"));
+
+  assert.ok(explorerSrc.includes("staj-radar-web-filters"));
+  assert.ok(explorerSrc.includes("staj-radar-web-notes"));
+  assert.ok(explorerSrc.includes("staj-radar-web-hidden"));
+  assert.ok(explorerSrc.includes("window.history.replaceState"));
+  assert.ok(explorerSrc.includes('searchParams.get("ilan")'));
+  assert.ok(explorerSrc.includes("Gizlenenleri geri getir"));
 });

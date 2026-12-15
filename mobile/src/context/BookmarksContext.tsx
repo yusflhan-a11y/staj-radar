@@ -17,16 +17,24 @@ interface BookmarksContextValue {
   savedList: SavedJobEntry[];
   appliedMap: Record<number, SavedJobEntry>;
   appliedList: SavedJobEntry[];
+  notesMap: Record<number, string>;
+  hiddenMap: Record<number, true>;
   toggleSave: (job: JobSummary) => void;
   toggleApplied: (job: JobSummary) => void;
   setStatus: (job: JobSummary, status: ApplicationStatus) => void;
   removeSaved: (jobId: number) => void;
+  setJobNote: (jobId: number, note: string) => void;
+  hideJob: (jobId: number) => void;
+  unhideJob: (jobId: number) => void;
+  clearHiddenJobs: () => void;
   refreshSavedJobs: (apiUrl: string) => Promise<void>;
   refreshAppliedJobs: (apiUrl: string) => Promise<void>;
 }
 
 const STORAGE_KEY = "staj-radar-mobile-bookmarks";
 const APPLIED_STORAGE_KEY = "staj-radar-mobile-applied";
+const NOTES_STORAGE_KEY = "staj-radar-mobile-notes";
+const HIDDEN_STORAGE_KEY = "staj-radar-mobile-hidden";
 
 const BookmarksContext = createContext<BookmarksContextValue | null>(null);
 
@@ -39,11 +47,21 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
   const appliedMapRef = useRef<Record<number, SavedJobEntry>>({});
   appliedMapRef.current = appliedMap;
 
+  const [notesMap, setNotesMap] = useState<Record<number, string>>({});
+  const notesMapRef = useRef<Record<number, string>>({});
+  notesMapRef.current = notesMap;
+
+  const [hiddenMap, setHiddenMap] = useState<Record<number, true>>({});
+  const hiddenMapRef = useRef<Record<number, true>>({});
+  hiddenMapRef.current = hiddenMap;
+
   useEffect(() => {
     Promise.all([
       AsyncStorage.getItem(STORAGE_KEY).catch(() => null),
       AsyncStorage.getItem(APPLIED_STORAGE_KEY).catch(() => null),
-    ]).then(([rawSaved, rawApplied]) => {
+      AsyncStorage.getItem(NOTES_STORAGE_KEY).catch(() => null),
+      AsyncStorage.getItem(HIDDEN_STORAGE_KEY).catch(() => null),
+    ]).then(([rawSaved, rawApplied, rawNotes, rawHidden]) => {
       let parsedSaved: Record<number, SavedJobEntry> = {};
       if (rawSaved) {
         try {
@@ -70,6 +88,22 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
         if (Object.keys(seeded).length > 0) {
           setAppliedMap(seeded);
           AsyncStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(seeded)).catch(() => {});
+        }
+      }
+
+      if (rawNotes) {
+        try {
+          setNotesMap(JSON.parse(rawNotes) as Record<number, string>);
+        } catch {
+          // Ignore malformed cache
+        }
+      }
+
+      if (rawHidden) {
+        try {
+          setHiddenMap(JSON.parse(rawHidden) as Record<number, true>);
+        } catch {
+          // Ignore malformed cache
         }
       }
     });
@@ -177,6 +211,45 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
     [persist]
   );
 
+  const setJobNote = useCallback((jobId: number, note: string) => {
+    const next = { ...notesMapRef.current };
+    if (note.trim() === "") {
+      delete next[jobId];
+    } else {
+      next[jobId] = note;
+    }
+    notesMapRef.current = next;
+    setNotesMap(next);
+    AsyncStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  }, []);
+
+  const persistHidden = useCallback((next: Record<number, true>) => {
+    hiddenMapRef.current = next;
+    setHiddenMap(next);
+    AsyncStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+  }, []);
+
+  const hideJob = useCallback(
+    (jobId: number) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      persistHidden({ ...hiddenMapRef.current, [jobId]: true });
+    },
+    [persistHidden]
+  );
+
+  const unhideJob = useCallback(
+    (jobId: number) => {
+      const next = { ...hiddenMapRef.current };
+      delete next[jobId];
+      persistHidden(next);
+    },
+    [persistHidden]
+  );
+
+  const clearHiddenJobs = useCallback(() => {
+    persistHidden({});
+  }, [persistHidden]);
+
   const refreshMapFromApi = useCallback(
     async (
       apiUrl: string,
@@ -213,6 +286,7 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
             is_active: d.is_active,
             expired_at: d.expired_at,
             scraped_at: d.scraped_at,
+            created_at: d.created_at,
           });
         }
       }
@@ -275,10 +349,16 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
       savedList,
       appliedMap,
       appliedList,
+      notesMap,
+      hiddenMap,
       toggleSave,
       toggleApplied,
       setStatus,
       removeSaved,
+      setJobNote,
+      hideJob,
+      unhideJob,
+      clearHiddenJobs,
       refreshSavedJobs,
       refreshAppliedJobs,
     }),
@@ -287,10 +367,16 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
       savedList,
       appliedMap,
       appliedList,
+      notesMap,
+      hiddenMap,
       toggleSave,
       toggleApplied,
       setStatus,
       removeSaved,
+      setJobNote,
+      hideJob,
+      unhideJob,
+      clearHiddenJobs,
       refreshSavedJobs,
       refreshAppliedJobs,
     ]

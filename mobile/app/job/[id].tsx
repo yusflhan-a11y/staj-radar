@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -9,6 +9,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -33,7 +34,18 @@ export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
   const { apiUrl, previewMode } = useAppConfig();
-  const { savedMap, appliedMap, toggleSave, toggleApplied, setStatus } = useBookmarks();
+  const {
+    savedMap,
+    appliedMap,
+    notesMap,
+    hiddenMap,
+    toggleSave,
+    toggleApplied,
+    setStatus,
+    setJobNote,
+    hideJob,
+    unhideJob,
+  } = useBookmarks();
 
   const [job, setJob] = useState<JobDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,6 +101,8 @@ export default function JobDetailScreen() {
   const savedEntry = savedMap[job.id];
   const appliedEntry = appliedMap[job.id];
   const activeStatus = savedEntry?.status ?? appliedEntry?.status;
+  const noteText = notesMap[job.id] ?? "";
+  const isHidden = Boolean(hiddenMap[job.id]);
   const platforms = getJobPlatforms(job);
   const validAltSources = (job.alternate_sources ?? []).filter(
     (alt) => alt.platform && isSafeHttpUrl(alt.url)
@@ -102,12 +116,34 @@ export default function JobDetailScreen() {
   };
 
   const handleShare = () => {
-    const shareMsg = canOpenPrimary
-      ? `${job.title} — ${job.company_name}\n${job.job_url}`
-      : `${job.title} — ${job.company_name}`;
+    const lines = [`${job.title} — ${job.company_name}`];
+    const details: string[] = [];
+    if (job.location && job.location !== "Bilinmiyor") {
+      details.push(`Konum: ${job.location}`);
+    }
+    if (job.application_deadline && job.application_deadline !== "Bilinmiyor") {
+      details.push(`Son Başvuru: ${job.application_deadline}`);
+    }
+    if (details.length > 0) {
+      lines.push(details.join(" · "));
+    }
+    if (canOpenPrimary) {
+      lines.push(job.job_url);
+    }
     Share.share({
-      message: shareMsg,
+      message: lines.join("\n"),
     }).catch(() => {});
+  };
+
+  const handleToggleHide = () => {
+    if (isHidden) {
+      unhideJob(job.id);
+      return;
+    }
+    hideJob(job.id);
+    if (router.canGoBack()) {
+      router.back();
+    }
   };
 
   const handleApply = () => {
@@ -150,7 +186,35 @@ export default function JobDetailScreen() {
 
         {/* Application Status */}
         <View style={[styles.box, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-          <Text style={[styles.boxTitle, { color: colors.muted }]}>Başvuru Takibi</Text>
+          <View style={styles.boxHeaderRow}>
+            <Text style={[styles.boxTitle, { color: colors.muted }]}>Başvuru Takibi</Text>
+            <Pressable
+              onPress={handleToggleHide}
+              accessibilityLabel={isHidden ? "Gizlemeyi kaldır" : "İlanı gizle"}
+              style={[
+                styles.hideInlineBtn,
+                {
+                  backgroundColor: isHidden ? colors.dangerBg : colors.surfaceAlt,
+                  borderColor: isHidden ? colors.dangerInk : colors.line,
+                },
+              ]}
+            >
+              <Ionicons
+                name="eye-off-outline"
+                size={14}
+                color={isHidden ? colors.dangerInk : colors.muted}
+              />
+              <Text
+                style={{
+                  color: isHidden ? colors.dangerInk : colors.muted,
+                  fontSize: 12,
+                  fontWeight: "600",
+                }}
+              >
+                {isHidden ? "Gizlendi (Geri getir)" : "İlgilenmiyorum / Gizle"}
+              </Text>
+            </Pressable>
+          </View>
           <View style={styles.statusRow}>
             {STATUS_ITEMS.map((item) => {
               const active = activeStatus === item.value;
@@ -179,6 +243,39 @@ export default function JobDetailScreen() {
               );
             })}
           </View>
+        </View>
+
+        {/* Personal Local Notes */}
+        <View style={[styles.box, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <View style={styles.boxHeaderRow}>
+            <Text style={[styles.boxTitle, { color: colors.muted }]}>Kişisel Notum</Text>
+            {noteText.trim().length > 0 && (
+              <Pressable onPress={() => setJobNote(job.id, "")} hitSlop={8}>
+                <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>
+                  Notu temizle
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          <TextInput
+            value={noteText}
+            onChangeText={(text) => setJobNote(job.id, text)}
+            placeholder="Mülakat tarihi, referans veya hazırlık notlarını buraya ekle..."
+            placeholderTextColor={colors.muted}
+            multiline
+            textAlignVertical="top"
+            style={[
+              styles.noteInput,
+              {
+                backgroundColor: colors.surfaceAlt,
+                borderColor: colors.lineStrong,
+                color: colors.ink,
+              },
+            ]}
+          />
+          <Text style={{ color: colors.muted, fontSize: 11.5 }}>
+            Yalnızca bu cihazda saklanır
+          </Text>
         </View>
 
         {/* Metadata Grid */}
@@ -337,6 +434,31 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textTransform: "uppercase",
     letterSpacing: 0.4,
+  },
+  boxHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  hideInlineBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  noteInput: {
+    minHeight: 84,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    lineHeight: 20,
   },
   statusRow: {
     flexDirection: "row",

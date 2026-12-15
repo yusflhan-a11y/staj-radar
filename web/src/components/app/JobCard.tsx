@@ -1,19 +1,21 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, CheckCircle2, Globe } from "lucide-react";
+import { ArrowUpRight, Bookmark, CheckCircle2, EyeOff, Globe, StickyNote } from "lucide-react";
 import { useEffect, useState } from "react";
 import { safeHttpUrl } from "@/lib/api";
 import { getJobPlatforms } from "@/lib/jobFilters";
-import { ApplicationStatus, JobSummary } from "@/types/job";
+import { ApplicationStatus, isNewJob, JobSummary } from "@/types/job";
 
 interface JobCardProps {
   job: JobSummary;
   selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
   isApplied?: boolean;
+  hasNote?: boolean;
   onOpenDetail: (job: JobSummary) => void;
   onToggleSave: (job: JobSummary) => void;
   onToggleApplied?: (job: JobSummary) => void;
+  onHide?: (job: JobSummary) => void;
 }
 
 function getInitials(name: string): string {
@@ -62,9 +64,11 @@ export function JobCard({
   selectedDepartment,
   savedStatus,
   isApplied = false,
+  hasNote = false,
   onOpenDetail,
   onToggleSave,
   onToggleApplied,
+  onHide,
 }: JobCardProps) {
   const [logoBroken, setLogoBroken] = useState(false);
   const logoUrl = safeHttpUrl(job.company_logo_url);
@@ -157,10 +161,23 @@ export function JobCard({
               <CheckCircle2 size={15} />
             </button>
           )}
+
+          {onHide && (
+            <button
+              type="button"
+              className="job-card__mini-icon job-card__mini-icon--hide"
+              aria-label="İlanı gizle"
+              data-tooltip="İlgilenmiyorum (Gizle)"
+              onClick={() => onHide(job)}
+            >
+              <EyeOff size={15} />
+            </button>
+          )}
         </div>
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      <div className="job-card__badges">
+        {isNewJob(job) && <span className="badge badge--new">Yeni</span>}
         {!job.is_active && <span className="badge badge--danger">Süresi Doldu</span>}
         {departmentLabel && <span className={`badge ${deptBadgeClass}`}>{departmentLabel}</span>}
         {(isApplied || savedStatus === "applied" || savedStatus === "interview") && (
@@ -170,6 +187,12 @@ export function JobCard({
         )}
         {savedStatus === "saved" && !isApplied && (
           <span className="badge badge--accent">{STATUS_LABELS.saved}</span>
+        )}
+        {hasNote && (
+          <span className="badge badge--note">
+            <StickyNote size={11} aria-hidden="true" style={{ marginRight: 4 }} />
+            Notlu
+          </span>
         )}
       </div>
 

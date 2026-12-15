@@ -6,13 +6,15 @@ from typing import Dict, Optional, Sequence, Set, Tuple
 from loguru import logger
 
 from src.db import JobRepository, init_db
+from src.notifications import notify_subscribers_for_new_jobs
 from src.pipeline import JobPipeline
+from src.scrapers.eleman_scraper import ElemanScraper
 from src.scrapers.kariyer_scraper import KariyerScraper
 from src.scrapers.toptalent_scraper import ToptalentScraper
 from src.scrapers.youthall_scraper import YouthallScraper
 
 FULL_SYNC_STATE_KEY = "youthall_last_full_sync"
-SUPPORTED_PLATFORMS: Tuple[str, ...] = ("Youthall", "Toptalent", "Kariyer.net")
+SUPPORTED_PLATFORMS: Tuple[str, ...] = ("Youthall", "Toptalent", "Kariyer.net", "Eleman.net")
 
 
 def sync_state_key_for_platform(platform: str) -> str:
@@ -147,7 +149,9 @@ class YouthallWatcher:
         )
         raw_jobs = scraper.scrape()
         clean_jobs = self.pipeline.process(raw_jobs)
-        inserted, updated = self.repo.save_jobs(clean_jobs)
+        inserted, updated, new_records = self.repo.save_jobs_with_inserted(clean_jobs)
+        if new_records:
+            notify_subscribers_for_new_jobs(self.repo, new_records)
 
         deactivated_missing = 0
         if scraper.last_scrape_completed and clean_jobs:
@@ -311,6 +315,12 @@ class StajRadarWatcher:
                 fetch_details=True,
                 known_urls=known_urls,
             )
+        if key in ("eleman.net", "eleman"):
+            return ElemanScraper(
+                max_pages=max_pages if max_pages is not None else 5,
+                only_internships=False,
+                fetch_details=True,
+            )
         raise ValueError(f"Desteklenmeyen platform: {platform}")
 
     def needs_full_sync(self, platform: str, now: Optional[datetime] = None) -> bool:
@@ -351,7 +361,9 @@ class StajRadarWatcher:
             if dropped_urls:
                 skipped_set.update(dropped_urls)
 
-            inserted, updated = self.repo.save_jobs(clean_jobs)
+            inserted, updated, new_records = self.repo.save_jobs_with_inserted(clean_jobs)
+            if new_records:
+                notify_subscribers_for_new_jobs(self.repo, new_records)
             if inserted or updated:
                 logger.success(
                     f"[Nöbetçi:{platform}] Hızlı kontrolde {inserted} YENİ ilan eklendi, "
@@ -372,7 +384,9 @@ class StajRadarWatcher:
         scraper = self._build_scraper(platform, max_pages=None, known_urls=None)
         raw_jobs = scraper.scrape()
         clean_jobs = self.pipeline.process(raw_jobs)
-        inserted, updated = self.repo.save_jobs(clean_jobs)
+        inserted, updated, new_records = self.repo.save_jobs_with_inserted(clean_jobs)
+        if new_records:
+            notify_subscribers_for_new_jobs(self.repo, new_records)
 
         deactivated_missing = 0
         if scraper.last_scrape_completed and clean_jobs:

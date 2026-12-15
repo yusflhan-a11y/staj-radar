@@ -5,16 +5,18 @@ import { CompanyLogo } from "@/components/CompanyLogo";
 import { getJobPlatforms } from "@/services/url";
 import { RADIUS, SPACING } from "@/theme/tokens";
 import { useTheme } from "@/theme/ThemeContext";
-import { ApplicationStatus, JobSummary } from "@/types/job";
+import { ApplicationStatus, isNewJob, JobSummary } from "@/types/job";
 
 interface JobCardProps {
   job: JobSummary;
   selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
   isApplied?: boolean;
+  hasNote?: boolean;
   onPress: () => void;
   onToggleSave: () => void;
   onToggleApplied?: () => void;
+  onHide?: () => void;
 }
 
 function daysRemaining(deadline: string | null): number | null {
@@ -38,11 +40,16 @@ export function JobCard({
   selectedDepartment,
   savedStatus,
   isApplied = false,
+  hasNote = false,
   onPress,
   onToggleSave,
   onToggleApplied,
+  onHide,
 }: JobCardProps) {
-  const { colors } = useTheme();
+  const { colors, resolvedTheme } = useTheme();
+  const isNew = isNewJob(job);
+  const newBadgeBg = resolvedTheme === "dark" ? "rgba(20, 184, 166, 0.18)" : "#E6F8F4";
+  const newBadgeInk = resolvedTheme === "dark" ? "#5EEAD4" : "#0B6E58";
   const platforms = getJobPlatforms(job);
   const facts = [job.location, job.work_model, job.job_type].filter(
     (v) => Boolean(v) && v !== "Bilinmiyor"
@@ -125,10 +132,37 @@ export function JobCard({
               />
             </Pressable>
           )}
+
+          {onHide && (
+            <Pressable
+              onPress={onHide}
+              hitSlop={8}
+              accessibilityLabel="İlanı gizle"
+              style={[
+                styles.bookmarkBtn,
+                {
+                  backgroundColor: colors.surfaceAlt,
+                  borderColor: colors.line,
+                },
+              ]}
+            >
+              <Ionicons name="eye-off-outline" size={16} color={colors.muted} />
+            </Pressable>
+          )}
         </View>
       </View>
 
       <View style={styles.badges}>
+        {isNew && (
+          <View
+            style={[
+              styles.badge,
+              { backgroundColor: newBadgeBg, borderWidth: 1, borderColor: newBadgeInk },
+            ]}
+          >
+            <Text style={[styles.badgeText, { color: newBadgeInk }]}>Yeni</Text>
+          </View>
+        )}
         {!job.is_active && (
           <View style={[styles.badge, { backgroundColor: colors.dangerBg }]}>
             <Text style={[styles.badgeText, { color: colors.dangerInk }]}>Süresi Doldu</Text>
@@ -144,6 +178,12 @@ export function JobCard({
             <Text style={[styles.badgeText, { color: colors.successInk }]}>
               {STATUS_LABELS[effectiveStatus]}
             </Text>
+          </View>
+        )}
+        {hasNote && (
+          <View style={[styles.badge, styles.badgeRow, { backgroundColor: colors.warnBg }]}>
+            <Ionicons name="document-text-outline" size={11} color={colors.warnInk} />
+            <Text style={[styles.badgeText, { color: colors.warnInk }]}>Notlu</Text>
           </View>
         )}
       </View>
@@ -254,6 +294,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
+  },
+  badgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   badgeText: {
     fontSize: 11.5,

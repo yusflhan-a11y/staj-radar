@@ -6,6 +6,7 @@ from typing import Literal, Optional
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.notifications import create_notifications_router
 from src.api.schemas import (
     CategoriesResponse,
     CategoryItem,
@@ -62,9 +63,10 @@ def create_app(
         CORSMiddleware,
         allow_origins=["*"],
         allow_credentials=False,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
+    api.include_router(create_notifications_router(repo))
 
     @api.get("/health", response_model=HealthResponse, tags=["Sistem"])
     def health_check() -> HealthResponse:

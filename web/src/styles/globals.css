@@ -853,6 +853,18 @@ button, input, select {
   color: var(--success-ink);
 }
 
+.job-card__mini-icon--hide:hover {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+
+.job-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .job-card__company {
   font-size: 12.5px;
   font-weight: 500;
@@ -985,6 +997,83 @@ button, input, select {
   background: var(--success-bg);
   color: var(--success-ink);
   border: 1px solid var(--success-border);
+}
+
+.badge--new {
+  background: #e6f8f4;
+  color: #0b6e58;
+  border: 1px solid rgba(11, 110, 88, 0.28);
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .badge--new {
+  background: rgba(20, 184, 166, 0.18);
+  color: #5eead4;
+  border-color: rgba(94, 234, 212, 0.34);
+}
+
+.badge--note {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  border: 1px solid var(--warn-border);
+  font-weight: 600;
+}
+
+.hidden-jobs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hidden-jobs-bar__btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hidden-jobs-bar__btn:hover {
+  text-decoration: underline;
+}
+
+.drawer-note-box {
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-note-input {
+  width: 100%;
+  min-height: 82px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.drawer-note-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* Drawer / Modal */

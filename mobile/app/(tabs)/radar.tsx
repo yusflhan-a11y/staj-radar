@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandMark } from "@/components/BrandMark";
 import { useAppConfig } from "@/context/AppConfigContext";
+import { useNotifications } from "@/context/NotificationsContext";
 import { fetchCategories, fetchHealth } from "@/services/api";
 import { SAMPLE_CATEGORIES, SAMPLE_HEALTH } from "@/services/sampleData";
 import { RADIUS, SPACING } from "@/theme/tokens";
@@ -27,6 +28,15 @@ const THEME_MODES: { value: ThemeMode; label: string }[] = [
 export default function RadarScreen() {
   const { colors, mode, setMode } = useTheme();
   const { apiUrl, previewMode, setApiUrl, resetApiUrl, setPreviewMode } = useAppConfig();
+  const {
+    prefs,
+    upcomingReminders,
+    syncing,
+    syncError,
+    enableNotifications,
+    disableNotifications,
+    updatePrefs,
+  } = useNotifications();
 
   const [urlDraft, setUrlDraft] = useState(apiUrl);
   const [testing, setTesting] = useState(false);
@@ -140,6 +150,93 @@ export default function RadarScreen() {
               );
             })}
           </View>
+        </View>
+
+        {/* Notifications & Reminders */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Text style={[styles.cardTitle, { color: colors.ink }]}>
+            Bildirimler & Hatırlatıcılar
+          </Text>
+
+          <View style={[styles.switchRow, { borderTopColor: colors.line, marginTop: 0, paddingTop: 0, borderTopWidth: 0 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.ink, fontWeight: "600", fontSize: 14 }}>
+                Yeni İlan Bildirimleri
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+                Seçili filtrelere uygun yeni ilan eklendiğinde bildir
+              </Text>
+            </View>
+            <Switch
+              value={prefs.enabled && prefs.newJobAlerts}
+              disabled={syncing}
+              onValueChange={(val) => {
+                if (val) {
+                  enableNotifications();
+                } else {
+                  disableNotifications();
+                }
+              }}
+              trackColor={{ true: colors.accent, false: colors.lineStrong }}
+            />
+          </View>
+
+          <View style={[styles.switchRow, { borderTopColor: colors.line }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.ink, fontWeight: "600", fontSize: 14 }}>
+                Son Başvuru Hatırlatıcısı (≤ 2 gün)
+              </Text>
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+                Kaydedilip henüz başvurulmayan acil ilanları öne çıkar
+              </Text>
+            </View>
+            <Switch
+              value={prefs.deadlineReminders}
+              onValueChange={(val) => updatePrefs({ deadlineReminders: val })}
+              trackColor={{ true: colors.accent, false: colors.lineStrong }}
+            />
+          </View>
+
+          <View
+            style={[
+              styles.filterSummaryBox,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.line },
+            ]}
+          >
+            <Text style={{ color: colors.muted, fontSize: 11.5, fontWeight: "600" }}>
+              Aktif Filtre Özeti
+            </Text>
+            <Text style={{ color: colors.ink, fontSize: 13, fontWeight: "600" }}>
+              {prefs.syncedFiltersSummary || "Henüz filtre senkronize edilmedi"}
+            </Text>
+            {upcomingReminders.length > 0 && (
+              <Text style={{ color: colors.warnInk, fontSize: 12, fontWeight: "600" }}>
+                {upcomingReminders.length} kaydedilmiş ilanın son başvurusu yaklaşıyor.
+              </Text>
+            )}
+          </View>
+
+          {syncing ? (
+            <Text style={{ color: colors.muted, fontSize: 12.5, fontWeight: "600" }}>
+              Bildirim tercihleri senkronize ediliyor...
+            </Text>
+          ) : syncError ? (
+            <Text style={{ color: colors.dangerInk, fontSize: 12.5, fontWeight: "600" }}>
+              {syncError}
+            </Text>
+          ) : (
+            <Text
+              style={{
+                color: prefs.enabled ? colors.successInk : colors.muted,
+                fontSize: 12.5,
+                fontWeight: "600",
+              }}
+            >
+              {prefs.enabled
+                ? "Yeni ilan bildirimleri aktif."
+                : "Yeni ilan bildirimleri şu an kapalı."}
+            </Text>
+          )}
         </View>
 
         {/* API Connection */}
@@ -355,5 +452,11 @@ const styles = StyleSheet.create({
   barFill: {
     height: "100%",
     borderRadius: 999,
+  },
+  filterSummaryBox: {
+    padding: 10,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    gap: 4,
   },
 });

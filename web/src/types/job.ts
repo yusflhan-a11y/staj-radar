@@ -21,6 +21,20 @@ export interface JobSummary {
   is_active: boolean;
   expired_at: string | null;
   scraped_at: string;
+  created_at?: string | null;
+}
+
+export const NEW_JOB_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function isNewJob(
+  job: Pick<JobSummary, "is_active" | "created_at">,
+  nowMs: number = Date.now()
+): boolean {
+  if (!job.is_active || !job.created_at) return false;
+  const createdMs = Date.parse(job.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  const ageMs = nowMs - createdMs;
+  return ageMs >= 0 && ageMs <= NEW_JOB_WINDOW_MS;
 }
 
 export interface JobDetail extends JobSummary {

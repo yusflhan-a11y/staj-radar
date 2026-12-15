@@ -4,6 +4,7 @@ import React from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppConfigProvider } from "@/context/AppConfigContext";
 import { BookmarksProvider } from "@/context/BookmarksContext";
+import { NotificationsProvider } from "@/context/NotificationsContext";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 
 function RootNavigator() {
@@ -38,7 +39,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <AppConfigProvider>
           <BookmarksProvider>
-            <RootNavigator />
+            <NotificationsProvider>
+              <RootNavigator />
+            </NotificationsProvider>
           </BookmarksProvider>
         </AppConfigProvider>
       </ThemeProvider>

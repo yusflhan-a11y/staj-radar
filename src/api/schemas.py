@@ -38,6 +38,7 @@ class JobSummaryResponse(BaseModel):
     is_active: bool
     expired_at: Optional[datetime] = None
     scraped_at: datetime
+    created_at: Optional[datetime] = None
 
     @model_validator(mode="before")
     @classmethod

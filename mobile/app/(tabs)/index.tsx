@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -17,8 +18,10 @@ import { BrandMark } from "@/components/BrandMark";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterSheet } from "@/components/FilterSheet";
 import { JobCard } from "@/components/JobCard";
+import { NotificationPromptCard } from "@/components/NotificationPromptCard";
 import { useAppConfig } from "@/context/AppConfigContext";
 import { useBookmarks } from "@/context/BookmarksContext";
+import { useNotifications } from "@/context/NotificationsContext";
 import { fetchCategories, fetchFilters, fetchJobs } from "@/services/api";
 import {
   countActiveFilters,
@@ -40,13 +43,26 @@ import {
   JobSummary,
 } from "@/types/job";
 
+const FILTERS_STORAGE_KEY = "staj-radar-mobile-filters";
+
 export default function ExploreScreen() {
   const { colors, resolvedTheme, toggleQuick } = useTheme();
   const { apiUrl, previewMode, setPreviewMode } = useAppConfig();
-  const { savedMap, appliedMap, toggleSave, toggleApplied } = useBookmarks();
+  const { prefs: notificationPrefs, syncWithFilters } = useNotifications();
+  const {
+    savedMap,
+    appliedMap,
+    notesMap,
+    hiddenMap,
+    toggleSave,
+    toggleApplied,
+    hideJob,
+    clearHiddenJobs,
+  } = useBookmarks();
 
   const [tab, setTab] = useState<"active" | "expired">("active");
   const [filters, setFilters] = useState<FilterState>(() => createInitialFilters("active"));
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
   const [debouncedQ, setDebouncedQ] = useState("");
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
 
@@ -63,6 +79,62 @@ export default function ExploreScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem(FILTERS_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<FilterState>;
+        const defaults = createInitialFilters("active");
+        setFilters({
+          department: typeof parsed.department === "string" ? parsed.department : defaults.department,
+          city: typeof parsed.city === "string" ? parsed.city : defaults.city,
+          includeNationwide:
+            typeof parsed.includeNationwide === "boolean"
+              ? parsed.includeNationwide
+              : defaults.includeNationwide,
+          workModel: typeof parsed.workModel === "string" ? parsed.workModel : defaults.workModel,
+          jobType: typeof parsed.jobType === "string" ? parsed.jobType : defaults.jobType,
+          platform: typeof parsed.platform === "string" ? parsed.platform : defaults.platform,
+          sort: typeof parsed.sort === "string" ? mapSortForTab(parsed.sort, "active") : defaults.sort,
+          days: typeof parsed.days === "number" ? parsed.days : defaults.days,
+          q: "",
+        });
+      })
+      .catch(() => {})
+      .finally(() => setFiltersHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    const toPersist = {
+      department: filters.department,
+      city: filters.city,
+      includeNationwide: filters.includeNationwide,
+      workModel: filters.workModel,
+      jobType: filters.jobType,
+      platform: filters.platform,
+      sort: filters.sort,
+      days: filters.days,
+    };
+    AsyncStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(toPersist)).catch(() => {});
+    if (notificationPrefs.enabled && notificationPrefs.newJobAlerts) {
+      syncWithFilters(filters).catch(() => {});
+    }
+  }, [
+    filtersHydrated,
+    filters.department,
+    filters.city,
+    filters.includeNationwide,
+    filters.workModel,
+    filters.jobType,
+    filters.platform,
+    filters.sort,
+    filters.days,
+    notificationPrefs.enabled,
+    notificationPrefs.newJobAlerts,
+    syncWithFilters,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -172,8 +244,15 @@ export default function ExploreScreen() {
   }, [loadMeta]);
 
   useEffect(() => {
+    if (!filtersHydrated) return;
     loadJobsPage(1, "initial");
-  }, [loadJobsPage]);
+  }, [filtersHydrated, loadJobsPage]);
+
+  const hiddenCount = useMemo(() => Object.keys(hiddenMap).length, [hiddenMap]);
+  const visibleJobs = useMemo(
+    () => jobs.filter((job) => !hiddenMap[job.id]),
+    [jobs, hiddenMap]
+  );
 
   const handleTabChange = (nextTab: "active" | "expired") => {
     if (nextTab === tab) return;
@@ -274,6 +353,8 @@ export default function ExploreScreen() {
         })}
       </ScrollView>
 
+      <NotificationPromptCard filters={filters} />
+
       {previewMode && (
         <View style={[styles.previewBanner, { backgroundColor: colors.warnBg }]}>
           <Text style={{ color: colors.warnInk, fontSize: 12.5, flex: 1 }}>
@@ -281,6 +362,24 @@ export default function ExploreScreen() {
           </Text>
           <Pressable onPress={() => setPreviewMode(false)}>
             <Text style={{ color: colors.warnInk, fontWeight: "700", fontSize: 12.5 }}>Canlıya geç</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {hiddenCount > 0 && (
+        <View
+          style={[
+            styles.hiddenBar,
+            { backgroundColor: colors.surface, borderColor: colors.line },
+          ]}
+        >
+          <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+            {hiddenCount} ilan gizlendi
+          </Text>
+          <Pressable onPress={clearHiddenJobs} hitSlop={8}>
+            <Text style={{ color: colors.accent, fontWeight: "700", fontSize: 12.5 }}>
+              Geri getir
+            </Text>
           </Pressable>
         </View>
       )}
@@ -375,7 +474,7 @@ export default function ExploreScreen() {
 
       {/* Job Feed */}
       <FlatList
-        data={jobs}
+        data={visibleJobs}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
         ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
@@ -402,8 +501,10 @@ export default function ExploreScreen() {
             selectedDepartment={filters.department}
             savedStatus={savedMap[item.id]?.status}
             isApplied={Boolean(appliedMap[item.id])}
+            hasNote={Boolean(notesMap[item.id]?.trim())}
             onToggleSave={() => toggleSave(item)}
             onToggleApplied={() => toggleApplied(item)}
+            onHide={() => hideJob(item.id)}
             onPress={() =>
               router.push({
                 pathname: "/job/[id]",
@@ -562,6 +663,16 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
+  },
+  hiddenBar: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: 10,
   },
 });

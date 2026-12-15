@@ -76,3 +76,28 @@ class SyncState(Base):
         default=datetime.now,
         onupdate=datetime.now,
     )
+
+
+class PushSubscriptionRecord(Base):
+    """
+    Mobil cihazların anlık yeni ilan bildirimleri için kaydettiği
+    Expo Push token ve seçili filtre tercihleri tablosu.
+    """
+
+    __tablename__ = "push_subscriptions"
+
+    expo_push_token: Mapped[str] = mapped_column(String(255), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    department: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    city: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    include_nationwide: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    work_model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    job_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    platform: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=datetime.now,
+        onupdate=datetime.now,
+    )

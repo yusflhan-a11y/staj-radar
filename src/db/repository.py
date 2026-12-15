@@ -8,7 +8,7 @@ from loguru import logger
 from sqlalchemy import case, delete, func, literal, or_, select, update
 from sqlalchemy.orm import sessionmaker
 
-from src.db.models import JobRecord, SyncState
+from src.db.models import JobRecord, PushSubscriptionRecord, SyncState
 from src.db.session import SessionLocal
 from src.models.job import RawJobListing
 from src.pipeline.deduplicator import (
@@ -473,11 +473,22 @@ class JobRepository:
 
         Dönüş: (yeni_eklenen_sayisi, guncellenen_sayisi)
         """
+        inserted, updated, _ = self.save_jobs_with_inserted(jobs)
+        return inserted, updated
+
+    def save_jobs_with_inserted(
+        self, jobs: List[RawJobListing]
+    ) -> Tuple[int, int, List[JobRecord]]:
+        """
+        save_jobs ile aynı UPSERT işlemini yürütür; ek olarak yeni eklenen
+        JobRecord nesnelerini (veritabanı ID'leri atanmış halde) döndürür.
+        """
         if not jobs:
-            return 0, 0
+            return 0, 0, []
 
         inserted = 0
         updated = 0
+        new_records: List[JobRecord] = []
         today = date.today()
 
         with self.session_factory() as session:
@@ -661,17 +672,20 @@ class JobRepository:
                         updated_at=now,
                     )
                     session.add(record)
+                    new_records.append(record)
                     by_url[url_str] = record
                     by_dedup_key.setdefault(job_dedup_key, record)
                     by_norm_company[norm_company].append(record)
                     inserted += 1
 
             session.commit()
+            for rec in new_records:
+                session.refresh(rec)
 
         logger.success(
             f"[DB] Kayıt tamamlandı: {inserted} yeni ilan eklendi, {updated} mevcut ilan güncellendi."
         )
-        return inserted, updated
+        return inserted, updated, new_records
 
     def deduplicate_existing_jobs(self) -> int:
         """
@@ -1414,3 +1428,95 @@ class JobRepository:
             if updated_count:
                 session.commit()
         return updated_count
+
+    @staticmethod
+    def _clean_optional_filter(value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+    def upsert_push_subscription(
+        self,
+        token: str,
+        enabled: bool = True,
+        department: Optional[str] = None,
+        city: Optional[str] = None,
+        include_nationwide: bool = True,
+        work_model: Optional[str] = None,
+        job_type: Optional[str] = None,
+        platform: Optional[str] = None,
+    ) -> PushSubscriptionRecord:
+        """Expo push token ve filtre tercihlerini veritabanına ekler veya günceller."""
+        clean_token = token.strip()
+        if not clean_token:
+            raise ValueError("Expo push token boş olamaz.")
+
+        clean_dept = self._clean_optional_filter(department)
+        clean_city = self._clean_optional_filter(city)
+        clean_wm = self._clean_optional_filter(work_model)
+        clean_jt = self._clean_optional_filter(job_type)
+        clean_platform = self._clean_optional_filter(platform)
+        now = datetime.now()
+
+        with self.session_factory() as session:
+            existing = session.get(PushSubscriptionRecord, clean_token)
+            if existing is not None:
+                existing.enabled = enabled
+                existing.department = clean_dept
+                existing.city = clean_city
+                existing.include_nationwide = include_nationwide
+                existing.work_model = clean_wm
+                existing.job_type = clean_jt
+                existing.platform = clean_platform
+                existing.updated_at = now
+                record = existing
+            else:
+                record = PushSubscriptionRecord(
+                    expo_push_token=clean_token,
+                    enabled=enabled,
+                    department=clean_dept,
+                    city=clean_city,
+                    include_nationwide=include_nationwide,
+                    work_model=clean_wm,
+                    job_type=clean_jt,
+                    platform=clean_platform,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(record)
+            session.commit()
+            session.refresh(record)
+            return record
+
+    def get_push_subscription(self, token: str) -> Optional[PushSubscriptionRecord]:
+        """Verilen token'a ait push aboneliğini döndürür."""
+        clean_token = token.strip()
+        if not clean_token:
+            return None
+        with self.session_factory() as session:
+            return session.get(PushSubscriptionRecord, clean_token)
+
+    def list_active_push_subscriptions(self) -> List[PushSubscriptionRecord]:
+        """Bildirimleri açık (enabled=True) tüm push aboneliklerini listeler."""
+        with self.session_factory() as session:
+            stmt = (
+                select(PushSubscriptionRecord)
+                .where(PushSubscriptionRecord.enabled.is_(True))
+                .order_by(PushSubscriptionRecord.updated_at.desc())
+            )
+            return list(session.scalars(stmt).all())
+
+    def delete_push_subscription(self, token: str) -> bool:
+        """Verilen token'a ait push aboneliğini siler; kayıt silindiyse True döner."""
+        clean_token = token.strip()
+        if not clean_token:
+            return False
+        with self.session_factory() as session:
+            result = session.execute(
+                delete(PushSubscriptionRecord).where(
+                    PushSubscriptionRecord.expo_push_token == clean_token
+                )
+            )
+            session.commit()
+            return bool(result.rowcount)

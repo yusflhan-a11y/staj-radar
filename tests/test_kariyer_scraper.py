@@ -209,6 +209,90 @@ class TestKariyerScraper(unittest.TestCase):
         self.assertEqual(scraper.max_pages, 5)
         engine.dispose()
 
+    def test_extract_closing_date_sources_and_priority(self) -> None:
+        scraper = KariyerScraper(fetch_details=False, request_delay=0.0)
+        base_job = scraper._parse_page(LIST_PAGE_1_HTML)[0]
+
+        # 1. [closingdate] niteliği (JSON-LD yalnızca BreadcrumbList içeriyor)
+        html_attr = """
+        <html>
+          <head>
+            <script type="application/ld+json">
+              {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": []}
+            </script>
+          </head>
+          <body>
+            <div closingdate="26.12.2026" class="job-container">
+              <span style="display:none;">closingDate:30.12.2026</span>
+            </div>
+            <script>window.__NUXT__={closingDate:"31 Aralık 2026"};</script>
+          </body>
+        </html>
+        """
+        job_attr = scraper._parse_detail_page(html_attr, base_job)
+        self.assertEqual(job_attr.application_deadline, "26.12.2026")
+
+        # 2. Gizli span içindeki closingDate:DD.MM.YYYY (boş [closingdate] yok sayılır)
+        html_span = """
+        <html>
+          <body>
+            <div closingdate="" class="job-container"></div>
+            <span style="display:none;" class="closing-date">closingDate:26.12.2026</span>
+            <script>window.__NUXT__={closingDate:"29 Aralık 2026"};</script>
+          </body>
+        </html>
+        """
+        job_span = scraper._parse_detail_page(html_span, base_job)
+        self.assertEqual(job_span.application_deadline, "26.12.2026")
+
+        # 3. Nuxt SSR payload closingDate:"26 Aralık 2026"
+        html_nuxt = """
+        <html>
+          <head>
+            <script type="application/ld+json">
+              {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": []}
+            </script>
+          </head>
+          <body>
+            <script>
+              window.__NUXT__=(function(){return {closingDate:"", job:{closingDate:"26 Aralık 2026"}}}());
+            </script>
+          </body>
+        </html>
+        """
+        job_nuxt = scraper._parse_detail_page(html_nuxt, base_job)
+        self.assertEqual(job_nuxt.application_deadline, "26.12.2026")
+
+        # 4. Yalnızca placeholder varsa ve JSON-LD validThrough da yoksa None kalmalı
+        html_placeholder = """
+        <html>
+          <body>
+            <div closingdate="-"></div>
+            <script>window.__NUXT__={closingDate:"null"};</script>
+          </body>
+        </html>
+        """
+        job_none = scraper._parse_detail_page(html_placeholder, base_job)
+        self.assertIsNone(job_none.application_deadline)
+
+    def test_browser_headers_and_polite_delay_defaults(self) -> None:
+        default_scraper = KariyerScraper()
+        self.assertEqual(
+            default_scraper.headers.get("Accept"),
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
+        self.assertEqual(
+            default_scraper.headers.get("Referer"),
+            "https://www.kariyer.net/is-ilanlari/stajyer",
+        )
+        self.assertGreaterEqual(default_scraper.detail_delay_seconds, 0.5)
+        self.assertEqual(default_scraper.request_delay, default_scraper.detail_delay_seconds)
+
+        fast_scraper = KariyerScraper(request_delay=0.0)
+        self.assertEqual(fast_scraper.delay_seconds, 0.0)
+        self.assertEqual(fast_scraper.detail_delay_seconds, 0.0)
+        self.assertEqual(fast_scraper.request_delay, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

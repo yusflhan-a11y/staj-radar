@@ -51,6 +51,54 @@ _IGNORED_FEATURE_TAGS: Set[str] = {
     "güncel",
 }
 
+_DEADLINE_PLACEHOLDERS: Set[str] = {
+    "",
+    "-",
+    "--",
+    "yok",
+    "none",
+    "null",
+    "undefined",
+    "bilinmiyor",
+    "belirtilmemiş",
+    "belirtilmedi",
+    "n/a",
+    "na",
+}
+
+_TR_MONTH_MAP: Dict[str, int] = {
+    "ocak": 1,
+    "oca": 1,
+    "şubat": 2,
+    "subat": 2,
+    "şub": 2,
+    "mart": 3,
+    "mar": 3,
+    "nisan": 4,
+    "nis": 4,
+    "mayıs": 5,
+    "mayis": 5,
+    "may": 5,
+    "haziran": 6,
+    "haz": 6,
+    "temmuz": 7,
+    "tem": 7,
+    "ağustos": 8,
+    "agustos": 8,
+    "ağu": 8,
+    "eylül": 9,
+    "eylul": 9,
+    "eyl": 9,
+    "ekim": 10,
+    "eki": 10,
+    "kasım": 11,
+    "kasim": 11,
+    "kas": 11,
+    "aralık": 12,
+    "aralik": 12,
+    "ara": 12,
+}
+
 
 def _tr_lower(text: str) -> str:
     """Türkçe büyük harfleri ('İ' -> 'i', 'I' -> 'ı') Unicode birleşik nokta üretmeden küçültür."""
@@ -68,20 +116,31 @@ class KariyerScraper(BaseScraper):
         self,
         category_path: str = "/is-ilanlari/stajyer",
         max_pages: Optional[int] = 2,
-        delay_seconds: float = 0.2,
+        delay_seconds: float = 0.4,
         fetch_details: bool = True,
-        detail_delay_seconds: float = 0.2,
+        detail_delay_seconds: float = 0.6,
         known_urls: Optional[Set[str]] = None,
+        request_delay: Optional[float] = None,
     ):
         super().__init__(platform_name="Kariyer.net", base_url="https://www.kariyer.net")
         self.category_path = category_path
         self.start_url = urljoin(self.base_url, category_path)
         self.max_pages = max_pages
+        if request_delay is not None:
+            delay_seconds = request_delay
+            detail_delay_seconds = request_delay
         self.delay_seconds = delay_seconds
         self.fetch_details = fetch_details
         self.detail_delay_seconds = detail_delay_seconds
+        self.request_delay = detail_delay_seconds
         self.known_urls = known_urls
         self.last_scrape_completed: bool = False
+        self.headers.update(
+            {
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Referer": self.start_url,
+            }
+        )
 
     @staticmethod
     def _clean_text(element: Optional[Tag]) -> Optional[str]:
@@ -164,6 +223,82 @@ class KariyerScraper(BaseScraper):
                     if isinstance(item, dict) and item.get("@type") == "JobPosting":
                         return item
         return {}
+
+    @staticmethod
+    def _normalize_closing_date(raw_value: Optional[str]) -> Optional[str]:
+        """Tarih metnini temizler; boş/yer tutucu değerleri eler ve DD.MM.YYYY biçimine normalize eder."""
+        if not raw_value or not isinstance(raw_value, str):
+            return None
+
+        cleaned = " ".join(raw_value.split()).strip()
+        lowered = _tr_lower(cleaned)
+        if lowered in _DEADLINE_PLACEHOLDERS:
+            return None
+
+        # ISO tarih (YYYY-MM-DD...) -> DD.MM.YYYY
+        iso_match = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$", cleaned)
+        if iso_match:
+            y, m, d = iso_match.groups()
+            return f"{d}.{m}.{y}"
+
+        # DD.MM.YYYY (tek haneli gün/ay dahil) -> DD.MM.YYYY
+        dmy_match = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", cleaned)
+        if dmy_match:
+            d, m, y = map(int, dmy_match.groups())
+            return f"{d:02d}.{m:02d}.{y:04d}"
+
+        # Türkçe ay isimli tarih ("26 Aralık 2026") -> DD.MM.YYYY
+        tr_match = re.fullmatch(r"(\d{1,2})\s+([a-zçğıöşü]+)\.?\s+(\d{4})", lowered)
+        if tr_match:
+            day_str, month_name, year_str = tr_match.groups()
+            month_num = _TR_MONTH_MAP.get(month_name)
+            if month_num:
+                return f"{int(day_str):02d}.{month_num:02d}.{int(year_str):04d}"
+
+        return cleaned
+
+    @staticmethod
+    def _extract_closing_date(
+        soup: BeautifulSoup,
+        raw_html: str,
+        jsonld: Dict,
+    ) -> Optional[str]:
+        """
+        Kariyer.net detay sayfasından son başvuru tarihini sırasıyla:
+        1) [closingdate] HTML niteliği
+        2) Gizli span/metin içindeki closingDate:DD.MM.YYYY
+        3) Nuxt SSR script yükündeki closingDate:"..."
+        4) JSON-LD validThrough
+        kaynaklarından çıkarır.
+        """
+        # 1. <div closingdate="26.12.2026" ...>
+        for el in soup.select("[closingdate]"):
+            attr_val = el.get("closingdate")
+            if isinstance(attr_val, str):
+                normalized = KariyerScraper._normalize_closing_date(attr_val)
+                if normalized:
+                    return normalized
+
+        # 2. <span style="display:none;">closingDate:26.12.2026</span>
+        if raw_html:
+            for match in re.finditer(r"closingDate:\s*(\d{1,2}\.\d{1,2}\.\d{4})", raw_html):
+                normalized = KariyerScraper._normalize_closing_date(match.group(1))
+                if normalized:
+                    return normalized
+
+            # 3. Nuxt SSR payload: closingDate:"26 Aralık 2026"
+            for match in re.finditer(r'(?:"closingDate"|closingDate)\s*:\s*"([^"]+)"', raw_html):
+                normalized = KariyerScraper._normalize_closing_date(match.group(1))
+                if normalized:
+                    return normalized
+
+        # 4. JSON-LD validThrough fallback
+        if isinstance(jsonld, dict) and isinstance(jsonld.get("validThrough"), str):
+            normalized = KariyerScraper._normalize_closing_date(jsonld.get("validThrough"))
+            if normalized:
+                return normalized
+
+        return None
 
     @staticmethod
     def _normalize_work_model(raw_text: Optional[str]) -> Optional[str]:
@@ -365,12 +500,10 @@ class KariyerScraper(BaseScraper):
         elif not published_at and isinstance(jsonld.get("datePosted"), str):
             published_at = jsonld["datePosted"].strip() or None
 
-        # Son başvuru tarihi (JSON-LD validThrough varsa)
+        # Son başvuru tarihi ([closingdate], gizli span, Nuxt closingDate, JSON-LD validThrough)
         application_deadline = base_job.application_deadline
-        if not application_deadline and isinstance(jsonld.get("validThrough"), str):
-            vt = jsonld["validThrough"].strip()
-            if vt:
-                application_deadline = vt
+        if not application_deadline:
+            application_deadline = self._extract_closing_date(soup, html, jsonld)
 
         # Özellik çipleri: çalışma şekli, ilan türü, departman/alan
         work_models: List[str] = []

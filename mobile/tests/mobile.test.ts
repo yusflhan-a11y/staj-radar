@@ -20,6 +20,8 @@ import {
   SAMPLE_JOBS,
 } from "@/services/sampleData";
 import { getJobPlatforms, isSafeHttpUrl } from "@/services/url";
+import { getUpcomingDeadlineReminders } from "@/services/notifications";
+import { isNewJob, type JobSummary } from "@/types/job";
 
 test("fetchFilters requests GET /filters and returns parsed options", async () => {
   const calls: string[] = [];
@@ -270,4 +272,123 @@ test("mobile Kariyer.net preview, Istanbul sides, and detail applied tracking sy
   const detailSrc = fs.readFileSync(path.join(mobileRoot, "app/job/[id].tsx"), "utf8");
   assert.ok(detailSrc.includes("appliedMap"));
   assert.ok(detailSrc.includes("toggleApplied"));
+});
+
+test("isNewJob returns true only for active jobs with created_at within 24 hours", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const baseJob: JobSummary = {
+    ...SAMPLE_JOBS[0],
+    is_active: true,
+    scraped_at: "2026-12-15T11:30:00Z",
+    created_at: "2026-12-15T11:00:00Z",
+  };
+
+  assert.equal(isNewJob(baseJob, now), true);
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-14T12:00:00Z" }, now),
+    true
+  );
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-14T11:59:59Z" }, now),
+    false
+  );
+  assert.equal(isNewJob({ ...baseJob, is_active: false }, now), false);
+  // Must not fall back to scraped_at when created_at is null/invalid
+  assert.equal(isNewJob({ ...baseJob, created_at: null }, now), false);
+  assert.equal(isNewJob({ ...baseJob, created_at: undefined }, now), false);
+  assert.equal(isNewJob({ ...baseJob, created_at: "not-a-timestamp" }, now), false);
+  assert.equal(
+    isNewJob({ ...baseJob, created_at: "2026-12-15T12:05:00Z" }, now),
+    false
+  );
+});
+
+test("Paket A mobile contracts: persistent filters, notes, hidden jobs, and Yeni badge", () => {
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+
+  const bookmarksSrc = fs.readFileSync(
+    path.join(mobileRoot, "src/context/BookmarksContext.tsx"),
+    "utf8"
+  );
+  const cardSrc = fs.readFileSync(
+    path.join(mobileRoot, "src/components/JobCard.tsx"),
+    "utf8"
+  );
+  const exploreSrc = fs.readFileSync(
+    path.join(mobileRoot, "app/(tabs)/index.tsx"),
+    "utf8"
+  );
+  const detailSrc = fs.readFileSync(
+    path.join(mobileRoot, "app/job/[id].tsx"),
+    "utf8"
+  );
+
+  assert.ok(bookmarksSrc.includes("staj-radar-mobile-notes"));
+  assert.ok(bookmarksSrc.includes("staj-radar-mobile-hidden"));
+  assert.ok(bookmarksSrc.includes("setJobNote"));
+  assert.ok(bookmarksSrc.includes("hideJob"));
+  assert.ok(bookmarksSrc.includes("unhideJob"));
+  assert.ok(bookmarksSrc.includes("clearHiddenJobs"));
+
+  assert.ok(cardSrc.includes("isNewJob(job)"));
+  assert.ok(cardSrc.includes("Yeni"));
+  assert.ok(cardSrc.includes("Notlu"));
+  assert.ok(cardSrc.includes("eye-off-outline"));
+
+  assert.ok(exploreSrc.includes("staj-radar-mobile-filters"));
+  assert.ok(exploreSrc.includes("hiddenMap"));
+  assert.ok(exploreSrc.includes("Geri getir"));
+
+  assert.ok(detailSrc.includes("Kişisel Notum"));
+  assert.ok(detailSrc.includes("Yalnızca bu cihazda saklanır"));
+  assert.ok(detailSrc.includes("Notu temizle"));
+  assert.ok(detailSrc.includes("Son Başvuru:"));
+});
+
+test("Paket B upcoming deadline reminders and mobile notification wiring", () => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  const savedMap = {
+    1: {
+      job: { ...SAMPLE_JOBS[0], id: 1, is_active: true, application_deadline: "15.12.2026" },
+      status: "saved" as const,
+      savedAt: "2026-12-10T10:00:00Z",
+    },
+    2: {
+      job: { ...SAMPLE_JOBS[1], id: 2, is_active: true, application_deadline: "17.12.2026" },
+      status: "saved" as const,
+      savedAt: "2026-12-10T10:00:00Z",
+    },
+    3: {
+      job: { ...SAMPLE_JOBS[2], id: 3, is_active: true, application_deadline: "16.12.2026" },
+      status: "saved" as const,
+      savedAt: "2026-12-10T10:00:00Z",
+    },
+    4: {
+      job: { ...SAMPLE_JOBS[3], id: 4, is_active: true, application_deadline: "25.12.2026" },
+      status: "saved" as const,
+      savedAt: "2026-12-10T10:00:00Z",
+    },
+  };
+  const appliedMap = {
+    3: savedMap[3],
+  };
+
+  const reminders = getUpcomingDeadlineReminders(savedMap, appliedMap, now);
+  assert.deepEqual(
+    reminders.map((r) => [r.job.id, r.urgencyLabel]),
+    [
+      [1, "Bugün son gün"],
+      [2, "2 gün kaldı"],
+    ]
+  );
+
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+  const exploreSrc = fs.readFileSync(path.join(mobileRoot, "app/(tabs)/index.tsx"), "utf8");
+  const layoutSrc = fs.readFileSync(path.join(mobileRoot, "app/_layout.tsx"), "utf8");
+  assert.ok(exploreSrc.includes("NotificationPromptCard"));
+  assert.ok(layoutSrc.includes("NotificationsProvider"));
 });

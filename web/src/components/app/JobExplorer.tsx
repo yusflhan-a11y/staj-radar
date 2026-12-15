@@ -54,6 +54,19 @@ interface JobExplorerProps {
 
 const SAVED_STORAGE_KEY = "staj-radar-saved-jobs";
 const APPLIED_STORAGE_KEY = "staj-radar-applied-jobs";
+const FILTERS_STORAGE_KEY = "staj-radar-web-filters";
+const NOTES_STORAGE_KEY = "staj-radar-web-notes";
+const HIDDEN_STORAGE_KEY = "staj-radar-web-hidden";
+
+interface PersistedWebFilters {
+  department?: string;
+  city?: string;
+  includeNationwide?: boolean;
+  workModel?: string;
+  jobType?: string;
+  platform?: string;
+  sort?: string;
+}
 
 export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const searchParams = useSearchParams();
@@ -99,6 +112,9 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const savedMapRef = useRef<Record<number, SavedJobEntry>>({});
   const [appliedMap, setAppliedMap] = useState<Record<number, SavedJobEntry>>({});
   const appliedMapRef = useRef<Record<number, SavedJobEntry>>({});
+  const [notesMap, setNotesMap] = useState<Record<number, string>>({});
+  const [hiddenMap, setHiddenMap] = useState<Record<number, true>>({});
+  const [filtersHydrated, setFiltersHydrated] = useState<boolean>(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
   // API Server URL Modal
@@ -111,8 +127,10 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const lastHandledIlanRef = useRef<string | null>(null);
+  const activeDetailIdRef = useRef<number | null>(null);
 
-  // Load saved + applied jobs + api url on mount
+  // Load saved + applied + notes + hidden + persisted filters + api url on mount
   useEffect(() => {
     setApiUrlInput(getApiBaseUrl());
     let loadedSaved: Record<number, SavedJobEntry> = {};
@@ -145,7 +163,104 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
     } catch {
       // Ignore storage errors
     }
+
+    try {
+      const rawNotes = localStorage.getItem(NOTES_STORAGE_KEY);
+      if (rawNotes) {
+        setNotesMap(JSON.parse(rawNotes) as Record<number, string>);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    try {
+      const rawHidden = localStorage.getItem(HIDDEN_STORAGE_KEY);
+      if (rawHidden) {
+        setHiddenMap(JSON.parse(rawHidden) as Record<number, true>);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    try {
+      const rawFilters = localStorage.getItem(FILTERS_STORAGE_KEY);
+      const parsed = rawFilters ? (JSON.parse(rawFilters) as PersistedWebFilters) : {};
+      const urlDept = searchParams.get("department");
+      const urlCity = searchParams.get("city");
+      const urlNationwide = searchParams.get("include_nationwide");
+      const urlWorkModel = searchParams.get("work_model");
+      const urlJobType = searchParams.get("job_type");
+      const urlPlatform = searchParams.get("platform");
+      const urlSort = searchParams.get("sort");
+
+      if (urlDept === null && typeof parsed?.department === "string") {
+        setDepartment(parsed.department);
+      }
+      if (urlCity !== null) {
+        setCity(urlCity);
+      } else if (typeof parsed?.city === "string") {
+        setCity(parsed.city);
+      }
+      if (urlNationwide !== null) {
+        setIncludeNationwide(urlNationwide !== "false");
+      } else if (typeof parsed?.includeNationwide === "boolean") {
+        setIncludeNationwide(parsed.includeNationwide);
+      }
+      if (urlWorkModel !== null) {
+        setWorkModel(urlWorkModel);
+      } else if (typeof parsed?.workModel === "string") {
+        setWorkModel(parsed.workModel);
+      }
+      if (urlJobType !== null) {
+        setJobType(urlJobType);
+      } else if (typeof parsed?.jobType === "string") {
+        setJobType(parsed.jobType);
+      }
+      if (urlPlatform !== null) {
+        setPlatform(urlPlatform);
+      } else if (typeof parsed?.platform === "string") {
+        setPlatform(parsed.platform);
+      }
+      if (urlSort !== null) {
+        setSort(mapSortForTab(urlSort, resolvedInitialTab));
+      } else if (typeof parsed?.sort === "string") {
+        setSort(mapSortForTab(parsed.sort, resolvedInitialTab));
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setFiltersHydrated(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Persist active filter preferences after initial hydration
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    try {
+      const payload: PersistedWebFilters = {
+        department,
+        city,
+        includeNationwide,
+        workModel,
+        jobType,
+        platform,
+        sort,
+      };
+      localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [
+    filtersHydrated,
+    department,
+    city,
+    includeNationwide,
+    workModel,
+    jobType,
+    platform,
+    sort,
+  ]);
 
   // Keep refs in sync for tab refresh
   useEffect(() => {
@@ -229,6 +344,36 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       // Ignore storage errors
     }
   };
+
+  const handleChangeNote = useCallback((jobId: number, note: string) => {
+    setNotesMap((prev) => {
+      const next = { ...prev };
+      if (note.trim() === "") {
+        delete next[jobId];
+      } else {
+        next[jobId] = note;
+      }
+      try {
+        localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const persistHiddenMap = useCallback((next: Record<number, true>) => {
+    setHiddenMap(next);
+    try {
+      localStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleClearHiddenJobs = useCallback(() => {
+    persistHiddenMap({});
+  }, [persistHiddenMap]);
 
   const handleToggleSave = (job: JobSummary) => {
     const next = { ...savedMap };
@@ -403,32 +548,135 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   }, [loadMeta]);
 
   useEffect(() => {
+    if (!filtersHydrated) return;
     loadJobs();
-  }, [loadJobs]);
+  }, [filtersHydrated, loadJobs]);
 
-  const openDetail = async (job: JobSummary) => {
-    setSelectedJob(job);
+  const syncIlanQueryParam = useCallback((jobId: number | null) => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (jobId && Number.isFinite(jobId) && jobId > 0) {
+      url.searchParams.set("ilan", String(jobId));
+    } else {
+      url.searchParams.delete("ilan");
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  }, []);
+
+  const openDetail = useCallback(
+    async (job: JobSummary, syncUrl = true) => {
+      activeDetailIdRef.current = job.id;
+      setSelectedJob(job);
+      setJobDetail(null);
+      setDetailError(null);
+      if (syncUrl) {
+        lastHandledIlanRef.current = String(job.id);
+        syncIlanQueryParam(job.id);
+      }
+
+      if (previewMode) {
+        const found = SAMPLE_JOBS.find((s) => s.id === job.id) || null;
+        if (found) {
+          setSelectedJob(found);
+          setJobDetail(found);
+        } else {
+          setDetailError("İlan önizleme verisinde bulunamadı.");
+        }
+        return;
+      }
+
+      setDetailLoading(true);
+      try {
+        const detail = await fetchJobDetail(job.id);
+        if (activeDetailIdRef.current === job.id) {
+          setJobDetail(detail);
+          setSelectedJob(detail);
+        }
+      } catch (err) {
+        if (activeDetailIdRef.current === job.id) {
+          setDetailError(
+            err instanceof Error ? err.message : "İlan detayı yüklenemedi."
+          );
+        }
+      } finally {
+        if (activeDetailIdRef.current === job.id) {
+          setDetailLoading(false);
+        }
+      }
+    },
+    [previewMode, syncIlanQueryParam]
+  );
+
+  const closeDetail = useCallback(() => {
+    activeDetailIdRef.current = null;
+    lastHandledIlanRef.current = null;
+    setSelectedJob(null);
     setJobDetail(null);
     setDetailError(null);
+    syncIlanQueryParam(null);
+  }, [syncIlanQueryParam]);
 
-    if (previewMode) {
-      const found = SAMPLE_JOBS.find((s) => s.id === job.id) || null;
-      setJobDetail(found);
-      return;
-    }
+  const handleHideJob = useCallback(
+    (job: JobSummary) => {
+      const next: Record<number, true> = { ...hiddenMap, [job.id]: true };
+      persistHiddenMap(next);
+      if (activeDetailIdRef.current === job.id) {
+        closeDetail();
+      }
+    },
+    [hiddenMap, persistHiddenMap, closeDetail]
+  );
 
-    setDetailLoading(true);
-    try {
-      const detail = await fetchJobDetail(job.id);
-      setJobDetail(detail);
-    } catch (err) {
-      setDetailError(
-        err instanceof Error ? err.message : "İlan detayı yüklenemedi."
-      );
-    } finally {
-      setDetailLoading(false);
-    }
-  };
+  const handleToggleHideFromDrawer = useCallback(
+    (job: JobSummary) => {
+      if (hiddenMap[job.id]) {
+        const next = { ...hiddenMap };
+        delete next[job.id];
+        persistHiddenMap(next);
+      } else {
+        handleHideJob(job);
+      }
+    },
+    [hiddenMap, persistHiddenMap, handleHideJob]
+  );
+
+  const urlIlan = searchParams.get("ilan");
+  useEffect(() => {
+    if (!urlIlan) return;
+    if (lastHandledIlanRef.current === urlIlan) return;
+    const ilanId = Number(urlIlan);
+    if (!Number.isInteger(ilanId) || ilanId <= 0) return;
+
+    lastHandledIlanRef.current = urlIlan;
+    const existing =
+      jobs.find((j) => j.id === ilanId) ||
+      savedMapRef.current[ilanId]?.job ||
+      appliedMapRef.current[ilanId]?.job ||
+      (previewMode ? SAMPLE_JOBS.find((j) => j.id === ilanId) : undefined);
+
+    const targetJob: JobSummary = existing ?? {
+      id: ilanId,
+      title: "İlan yükleniyor...",
+      company_name: "Staj Radar",
+      company_logo_url: null,
+      job_url: "#",
+      location: null,
+      work_model: null,
+      job_type: null,
+      short_summary: null,
+      published_at: null,
+      application_deadline: null,
+      department_category: null,
+      source_platform: "",
+      alternate_sources: [],
+      is_active: true,
+      expired_at: null,
+      scraped_at: new Date().toISOString(),
+    };
+
+    void openDetail(targetJob, false);
+  }, [urlIlan, jobs, previewMode, openDetail]);
 
   const resetFilters = () => {
     setDepartment("");
@@ -576,12 +824,17 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       sort,
     ]
   );
-  const displayedJobs =
+  const rawDisplayedJobs =
     tab === "saved"
       ? filteredSavedJobs
       : tab === "applied"
       ? filteredAppliedJobs
       : jobs;
+  const hiddenCount = useMemo(() => Object.keys(hiddenMap).length, [hiddenMap]);
+  const displayedJobs = useMemo(
+    () => rawDisplayedJobs.filter((j) => !hiddenMap[j.id]),
+    [rawDisplayedJobs, hiddenMap]
+  );
 
   const platformOptions = useMemo(() => {
     const apiPlatforms = filterOptions?.platforms?.map((p) => p.name).filter(Boolean) ?? [];
@@ -1129,6 +1382,21 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
               </div>
             )}
 
+            {hiddenCount > 0 && (
+              <div className="hidden-jobs-bar" role="status">
+                <span>
+                  {hiddenCount} ilan gizlendi ·{" "}
+                  <button
+                    type="button"
+                    className="hidden-jobs-bar__btn"
+                    onClick={handleClearHiddenJobs}
+                  >
+                    Gizlenenleri geri getir
+                  </button>
+                </span>
+              </div>
+            )}
+
             {loading ? (
               <div className="jobs-grid">
                 {Array.from({ length: 6 }).map((_, idx) => (
@@ -1187,9 +1455,11 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
                     selectedDepartment={department}
                     savedStatus={savedMap[job.id]?.status}
                     isApplied={Boolean(appliedMap[job.id])}
+                    hasNote={Boolean(notesMap[job.id]?.trim())}
                     onOpenDetail={openDetail}
                     onToggleSave={handleToggleSave}
                     onToggleApplied={handleToggleApplied}
+                    onHide={handleHideJob}
                   />
                 ))}
               </div>
@@ -1256,10 +1526,14 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         error={detailError}
         savedStatus={selectedJob ? savedMap[selectedJob.id]?.status : undefined}
         isApplied={selectedJob ? Boolean(appliedMap[selectedJob.id]) : false}
-        onClose={() => setSelectedJob(null)}
+        isHidden={selectedJob ? Boolean(hiddenMap[selectedJob.id]) : false}
+        note={selectedJob ? notesMap[selectedJob.id] || "" : ""}
+        onClose={closeDetail}
         onToggleSave={handleToggleSave}
         onToggleApplied={handleToggleApplied}
+        onToggleHide={handleToggleHideFromDrawer}
         onChangeStatus={handleChangeStatus}
+        onChangeNote={handleChangeNote}
       />
 
       {/* API Config Modal */}

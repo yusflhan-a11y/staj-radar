@@ -13,12 +13,18 @@ from src.scheduler import (
     StajRadarWatcher,
     sync_state_key_for_platform,
 )
-from src.scrapers import KariyerScraper, ToptalentScraper, YouthallScraper
+from src.scrapers import (
+    ElemanScraper,
+    KariyerScraper,
+    ToptalentScraper,
+    YouthallScraper,
+)
 
 SOURCE_NAME_MAP = {
     "youthall": "Youthall",
     "toptalent": "Toptalent",
     "kariyer": "Kariyer.net",
+    "eleman": "Eleman.net",
 }
 
 
@@ -157,7 +163,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--kaynak",
-        choices=["tumu", "youthall", "toptalent", "kariyer"],
+        choices=["tumu", "youthall", "toptalent", "kariyer", "eleman"],
         default="tumu",
         help="Hangi kaynak platform taranacak veya listelenecek (varsayılan: tumu)",
     )
@@ -274,6 +280,12 @@ def main() -> None:
             scraper = KariyerScraper(
                 category_path="/is-ilanlari/stajyer",
                 max_pages=max_pages,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Eleman.net":
+            scraper = ElemanScraper(
+                max_pages=max_pages if max_pages is not None else 5,
+                only_internships=args.staj,
                 fetch_details=not args.hizli,
             )
         else:

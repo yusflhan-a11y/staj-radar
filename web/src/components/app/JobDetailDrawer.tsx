@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Check, CheckCircle2, Copy, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Check, CheckCircle2, Copy, EyeOff, StickyNote, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { safeHttpUrl } from "@/lib/api";
 import { ApplicationStatus, JobDetail, JobSummary } from "@/types/job";
@@ -12,10 +12,14 @@ interface JobDetailDrawerProps {
   error: string | null;
   savedStatus?: ApplicationStatus;
   isApplied?: boolean;
+  isHidden?: boolean;
+  note?: string;
   onClose: () => void;
   onToggleSave: (job: JobSummary) => void;
   onToggleApplied?: (job: JobSummary) => void;
+  onToggleHide?: (job: JobSummary) => void;
   onChangeStatus: (job: JobSummary, status: ApplicationStatus) => void;
+  onChangeNote?: (jobId: number, note: string) => void;
 }
 
 const STATUS_OPTIONS: { value: ApplicationStatus; label: string }[] = [
@@ -31,12 +35,20 @@ export function JobDetailDrawer({
   error,
   savedStatus,
   isApplied = false,
+  isHidden = false,
+  note = "",
   onClose,
   onToggleSave,
   onToggleApplied,
+  onToggleHide,
   onChangeStatus,
+  onChangeNote,
 }: JobDetailDrawerProps) {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [job?.id]);
 
   useEffect(() => {
     if (!job) return;
@@ -55,6 +67,10 @@ export function JobDetailDrawer({
 
   const activeData = detail || job;
   const applyHref = safeHttpUrl(activeData.job_url);
+  const shareUrl =
+    typeof window !== "undefined" && activeData.id
+      ? `${window.location.origin}/?ilan=${activeData.id}`
+      : applyHref;
   const validAlternates = (activeData.alternate_sources ?? [])
     .map((alt) => ({
       platform: alt.platform,
@@ -63,9 +79,9 @@ export function JobDetailDrawer({
     .filter((alt) => alt.href !== "#");
 
   const handleCopy = async () => {
-    if (applyHref === "#") return;
+    if (!shareUrl || shareUrl === "#") return;
     try {
-      await navigator.clipboard.writeText(applyHref);
+      await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -128,7 +144,7 @@ export function JobDetailDrawer({
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span className="filter-label">Başvuru Takibi</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -156,6 +172,17 @@ export function JobDetailDrawer({
                     <span>{isApplied ? "Başvuruldu" : "Başvurdum"}</span>
                   </button>
                 )}
+                {onToggleHide && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ minHeight: 32, padding: "0 10px", fontSize: 12.5 }}
+                    onClick={() => onToggleHide(activeData)}
+                  >
+                    <EyeOff size={14} />
+                    <span>{isHidden ? "Gizlemeyi kaldır" : "Gizle"}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -175,6 +202,50 @@ export function JobDetailDrawer({
               })}
             </div>
           </div>
+
+          {/* Personal Local Notes */}
+          {onChangeNote && (
+            <div className="drawer-note-box">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <StickyNote size={14} style={{ color: "var(--amber-ink)" }} aria-hidden="true" />
+                  <label htmlFor="drawer-personal-note" className="filter-label">
+                    Kişisel Notum
+                  </label>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span className="muted" style={{ fontSize: 11.5 }}>
+                    Yalnızca bu cihazda saklanır
+                  </span>
+                  {note.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeNote(activeData.id, "")}
+                      style={{
+                        border: 0,
+                        background: "transparent",
+                        padding: 0,
+                        color: "var(--accent)",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Notu temizle
+                    </button>
+                  )}
+                </div>
+              </div>
+              <textarea
+                id="drawer-personal-note"
+                className="drawer-note-input"
+                rows={3}
+                value={note}
+                onChange={(e) => onChangeNote(activeData.id, e.target.value)}
+                placeholder="Mülakat tarihi, referans veya hazırlık notlarını buraya ekle..."
+              />
+            </div>
+          )}
 
           {/* Metadata Grid */}
           <div className="showcase-meta-grid" style={{ marginTop: 0 }}>
@@ -287,7 +358,7 @@ export function JobDetailDrawer({
               onClick={handleCopy}
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
-              <span>{copied ? "Kopyalandı" : "Linki kopyala"}</span>
+              <span>{copied ? "Link kopyalandı" : "Paylaşım linki kopyala"}</span>
             </button>
           </div>
 

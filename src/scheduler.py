@@ -7,16 +7,18 @@ from loguru import logger
 
 from src.db import JobRepository, init_db
 from src.pipeline import JobPipeline
+from src.scrapers.kariyer_scraper import KariyerScraper
 from src.scrapers.toptalent_scraper import ToptalentScraper
 from src.scrapers.youthall_scraper import YouthallScraper
 
 FULL_SYNC_STATE_KEY = "youthall_last_full_sync"
-SUPPORTED_PLATFORMS: Tuple[str, ...] = ("Youthall", "Toptalent")
+SUPPORTED_PLATFORMS: Tuple[str, ...] = ("Youthall", "Toptalent", "Kariyer.net")
 
 
 def sync_state_key_for_platform(platform: str) -> str:
     """Platform adına karşılık gelen veritabanı sync_state anahtarını döndürür."""
-    return f"{platform.strip().lower()}_last_full_sync"
+    slug = platform.strip().lower().replace(".", "_").replace(" ", "_")
+    return f"{slug}_last_full_sync"
 
 
 class YouthallWatcher:
@@ -224,9 +226,10 @@ class YouthallWatcher:
 
 class StajRadarWatcher:
     """
-    Çoklu Platform Akıllı Tempo Nöbetçi (Youthall + Toptalent):
-    - Her platformun tam tarama zamanını (youthall_last_full_sync, toptalent_last_full_sync)
-      veritabanında ayrı ayrı tutar ve sitelerin birbirinin ilanlarını pasif etmesini engeller.
+    Çoklu Platform Akıllı Tempo Nöbetçi (Youthall + Toptalent + Kariyer.net):
+    - Her platformun tam tarama zamanını (youthall_last_full_sync, toptalent_last_full_sync,
+      kariyer_net_last_full_sync) veritabanında ayrı ayrı tutar ve sitelerin birbirinin
+      ilanlarını pasif etmesini engeller.
     - Gündüz (08:00–20:00) 5 dk, gece 30 dk aralıkla 1. sayfaya hızlı kontrol yapar;
       24 saatte bir (veya ilk açılışta) tam senkronizasyon çalıştırır.
     """
@@ -298,6 +301,13 @@ class StajRadarWatcher:
             return ToptalentScraper(
                 only_internships=False,
                 max_pages=max_pages,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("kariyer.net", "kariyer"):
+            return KariyerScraper(
+                category_path="/is-ilanlari/stajyer",
+                max_pages=max_pages if max_pages is not None else 5,
                 fetch_details=True,
                 known_urls=known_urls,
             )

@@ -182,6 +182,15 @@ export const SAMPLE_FILTER_OPTIONS: FilterOptionsResponse = {
         (j) => j.is_active && (j.alternate_sources ?? []).some((a) => a.platform === "Toptalent")
       ).length,
     },
+    {
+      name: "Kariyer.net",
+      count: SAMPLE_JOBS.filter(
+        (j) =>
+          j.is_active &&
+          (j.source_platform === "Kariyer.net" ||
+            (j.alternate_sources ?? []).some((a) => a.platform === "Kariyer.net"))
+      ).length,
+    },
   ],
   cities: CITIES,
   work_models: WORK_MODELS,

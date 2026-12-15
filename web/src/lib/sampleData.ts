@@ -45,7 +45,7 @@ export const JOB_TYPES: string[] = [
   "Proje Bazlı",
 ];
 
-export const PLATFORMS: string[] = ["Youthall", "Toptalent"];
+export const PLATFORMS: string[] = ["Youthall", "Toptalent", "Kariyer.net"];
 
 export const ACTIVE_SORT_OPTIONS: string[] = [
   "newest",

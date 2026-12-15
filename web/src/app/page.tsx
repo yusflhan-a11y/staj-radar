@@ -9,7 +9,7 @@ import { DEPARTMENTS } from "@/lib/sampleData";
 const FAQ_ITEMS = [
   {
     q: "İlanlar hangi platformlardan toplanıyor?",
-    a: "Youthall ve Toptalent tarayıcıları şu an tam entegre çalışır; farklı platformlardaki aynı ilanlar otomatik tekilleştirilir. Yol haritasında Microfon, Kariyer.net ve LinkedIn tarayıcıları yer alır.",
+    a: "Youthall, Toptalent ve Kariyer.net tarayıcıları şu an tam entegre çalışır; farklı platformlardaki aynı ilanlar otomatik tekilleştirilir. Yol haritasında Microfon ve LinkedIn tarayıcıları yer alır.",
   },
   {
     q: "Çoklu bölüm eşleştirme nasıl çalışır?",
@@ -169,7 +169,7 @@ export default function LandingPage() {
                 <div className="feature-panel" aria-hidden="true">
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                     <span className="badge" style={{ background: "var(--surface)", border: "1px solid var(--line)" }}>
-                      Youthall + Toptalent
+                      Youthall + Toptalent + Kariyer.net
                     </span>
                     <span className="muted">→</span>
                     <span className="badge" style={{ background: "var(--surface)", border: "1px solid var(--line)" }}>

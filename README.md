@@ -1,6 +1,6 @@
 #  Staj Radar - İş ve Staj İlanı Veri Toplama Motoru
 
-**Staj Radar**, Youthall ve Toptalent gibi popüler platformlardaki iş ve staj ilanlarını otomatik olarak toplayan, verileri temizleyip üniversite bölümlerine göre kategorize eden ve web/mobil uygulamalara veri sağlayan **modüler Python arka plan (backend) ve istemci ekosistemidir**.
+**Staj Radar**, Youthall, Toptalent ve Kariyer.net gibi popüler platformlardaki iş ve staj ilanlarını otomatik olarak toplayan, verileri temizleyip üniversite bölümlerine göre kategorize eden ve web/mobil uygulamalara veri sağlayan **modüler Python arka plan (backend) ve istemci ekosistemidir**.
 
 ---
 
@@ -12,20 +12,20 @@
 
 ##  Mimari ve Mevcut Özellikler
 
-* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **Youthall** ve **Toptalent** tam entegre çalışmaktadır.
+* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **Youthall**, **Toptalent** ve **Kariyer.net** tam entegre çalışmaktadır.
 * **Tip Güvenliği ve Doğrulama (`Pydantic v2`)**: Sitelere erişilerek çekilen verilerin standart kalıplardan (`RawJobListing`) geçirilerek doğrulanması.
 * **ETL Pipeline (Temizleme, Çapraz Platform Tekilleştirme & Çoklu Bölüm Ayrımı)**:
   * HTML etiketlerini ve gereksiz karakterleri temizleme; eksik metin alanlarına otomatik `Bilinmiyor` yazma.
-  * Aynı şirketin farklı platformlarda (`Youthall` + `Toptalent`) açtığı aynı ilanı akıllı isim normalizasyonu (`dedup_key`) ile tekilleştirip alternatif linkleri (`alternate_sources`) birleştirme.
+  * Aynı şirketin farklı platformlarda (`Youthall` + `Toptalent` + `Kariyer.net`) açtığı aynı ilanı akıllı isim normalizasyonu (`dedup_key`) ile tekilleştirip alternatif linkleri (`alternate_sources`) birleştirme.
   * İlan başlığı, departman ve tam açıklamadan ilgili üniversite bölümlerini (11 üniversite bölümü + `Genel / Çok Disiplinli`, arka planda çoklu bölüm filtresi) otomatik tespit etme.
 * **Kalıcı Depolama (`SQLAlchemy 2.0 ORM` — Varsayılan `SQLite`, `PostgreSQL` Uyumlu)**:
   * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları 30 gün sergileyip sonra otomatik silme.
   * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
-* **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
+* **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent, Kariyer.net) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
 * **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs` — `sort=newest|deadline_asc|deadline_desc|company_asc`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), dinamik filtre seçenekleri (`/filters`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
 
 ### Yol Haritası (Planlananlar)
-* Yeni platform scraper'ları (Microfon, Kariyer.net, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
+* Yeni platform scraper'ları (Microfon, LinkedIn — dinamik siteler için gerektiğinde `Playwright` desteği).
 
 ---
 
@@ -53,7 +53,7 @@
 | 16 | **Uygun Tüm Bölümler** (`eligible_departments`) | Arka planda filtreleme için uygun tüm bölümler | `Genel / Çok Disiplinli` |
 | 17 | **Tekilleştirme Anahtarı** (`dedup_key`) | Çapraz platform eşleştirme için normalize `şirket::başlık` anahtarı | *(Otomatik üretilir)* |
 | 18 | **Alternatif Kaynaklar** (`alternate_urls` / API: `alternate_sources`) | Aynı ilanın diğer platformlardaki linkleri (`platform`, `url` JSON; API'de `alternate_sources`) | Boş kalır (API'de `[]`) |
-| 19 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği birincil site (ör. `Youthall`, `Toptalent`) | *(Zorunlu)* |
+| 19 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği birincil site (ör. `Youthall`, `Toptalent`, `Kariyer.net`) | *(Zorunlu)* |
 | 20 | **Durum** (`is_active`) | Başvuruya açık mı (`Aktif`) yoksa süresi doldu mu (`Pasif`) | *(Otomatik)* |
 | 21 | **Kapanma Zamanı** (`expired_at`) | İlanın pasife düştüğü tarih/saat (30 gün sonra silinir) | Aktifken boş kalır |
 | 22 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
@@ -79,7 +79,7 @@ staj_radar/
 │   │   ├── app.py      # /health, /categories, /filters, /jobs, /jobs/expired, /jobs/{id}
 │   │   └── schemas.py  # API yanıt şemaları (AlternateSource vb.)
 │   ├── models/         # Pydantic veri kalıpları (job.py vb.)
-│   ├── scrapers/       # Platform scraper modülleri (youthall_scraper.py, toptalent_scraper.py)
+│   ├── scrapers/       # Platform scraper modülleri (youthall_scraper.py, toptalent_scraper.py, kariyer_scraper.py)
 │   ├── pipeline/       # Metin temizleme, kategorizasyon ve tekilleştirme
 │   │   ├── cleaner.py
 │   │   ├── categorizer.py
@@ -120,11 +120,11 @@ cp .env.example .env
 
 ### 5. Sistemi Çalıştırın
 ```bash
-# İlanları çek, temizle, kategorize et ve veritabanına kaydet (Youthall + Toptalent):
+# İlanları çek, temizle, kategorize et ve veritabanına kaydet (Youthall + Toptalent + Kariyer.net):
 python3 main.py
 
-# Yalnızca belirli bir kaynağı tara (--kaynak tumu | youthall | toptalent, --pages 0 = tüm sayfalar):
-python3 main.py --kaynak toptalent --pages 0
+# Yalnızca belirli bir kaynağı tara (--kaynak tumu | youthall | toptalent | kariyer, --pages 0 = tüm sayfalar):
+python3 main.py --kaynak kariyer --pages 1
 
 # Sadece staj ilanlarını ve detay sayfasına girmeden hızlıca tara:
 python3 main.py --staj --hizli
@@ -159,7 +159,7 @@ python3 main.py --api --host 0.0.0.0 --port 8000
 | `--liste` | Siteyi taramadan veritabanındaki aktif ilanları listeler |
 | `--tumu` | `--liste` ile kullanıldığında pasif (kapanan) ilanları da dahil eder |
 | `--kapananlar` | Son 30 günde süresi dolmuş/kapanmış ilanları listeler |
-| `--kaynak` | Kaynak platform seçimi (`tumu`, `youthall`, `toptalent`) |
+| `--kaynak` | Kaynak platform seçimi (`tumu`, `youthall`, `toptalent`, `kariyer`) |
 | `--kategori` | Bölüm kategorisi filtresi |
 | `--sehir` | Şehir filtresi (ör. `İstanbul`, `İzmir`) |
 | `--calisma` | Çalışma şekli filtresi (`Hibrit`, `Uzaktan`, `Ofiste`) |

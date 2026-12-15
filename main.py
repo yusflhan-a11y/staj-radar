@@ -13,11 +13,12 @@ from src.scheduler import (
     StajRadarWatcher,
     sync_state_key_for_platform,
 )
-from src.scrapers import ToptalentScraper, YouthallScraper
+from src.scrapers import KariyerScraper, ToptalentScraper, YouthallScraper
 
 SOURCE_NAME_MAP = {
     "youthall": "Youthall",
     "toptalent": "Toptalent",
+    "kariyer": "Kariyer.net",
 }
 
 
@@ -156,7 +157,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--kaynak",
-        choices=["tumu", "youthall", "toptalent"],
+        choices=["tumu", "youthall", "toptalent", "kariyer"],
         default="tumu",
         help="Hangi kaynak platform taranacak veya listelenecek (varsayılan: tumu)",
     )
@@ -266,6 +267,12 @@ def main() -> None:
             category_path = "/tr/is-ilanlari/stajyer/" if args.staj else "/tr/is-ilanlari/"
             scraper = YouthallScraper(
                 category_path=category_path,
+                max_pages=max_pages,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Kariyer.net":
+            scraper = KariyerScraper(
+                category_path="/is-ilanlari/stajyer",
                 max_pages=max_pages,
                 fetch_details=not args.hizli,
             )

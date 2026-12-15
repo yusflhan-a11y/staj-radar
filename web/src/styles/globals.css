@@ -1373,6 +1373,32 @@ button, input, select {
   flex: 1;
 }
 
+.app-footer {
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.app-footer__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.app-footer__links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.app-footer__links a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
 .explorer-search-bar {
   display: flex;
   align-items: center;

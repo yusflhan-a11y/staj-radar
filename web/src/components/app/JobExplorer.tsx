@@ -648,15 +648,6 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
               <BrandMark size={26} />
               <span>Staj Radar</span>
             </Link>
-
-            <nav className="app-nav-pills" aria-label="Bölüm geçişi">
-              <Link href="/" className="app-nav-pill">
-                Tanıtım
-              </Link>
-              <Link href="/ilanlar" className="app-nav-pill app-nav-pill--active">
-                İlanlar
-              </Link>
-            </nav>
           </div>
 
           <div className="app-header__right">
@@ -1246,6 +1237,16 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
           </div>
         </div>
       </main>
+
+      <footer className="app-footer">
+        <div className="wrap app-footer__inner">
+          <span>© 2026 Staj Radar</span>
+          <div className="app-footer__links">
+            <Link href="/gizlilik">Gizlilik</Link>
+            <Link href="/kullanim-kosullari">Kullanım Koşulları</Link>
+          </div>
+        </div>
+      </footer>
 
       {/* Detail Drawer */}
       <JobDetailDrawer

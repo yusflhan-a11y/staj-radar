@@ -283,18 +283,15 @@ test("mobile filter-sidebar CSS and JobExplorer toggle contract", () => {
   assert.ok(explorer.includes("aria-expanded={mobileFiltersOpen}"));
 });
 
-test("landing navigation links to dedicated routes instead of homepage hash anchors", () => {
-  const navSrc = fs.readFileSync(
-    path.join(WEB_ROOT, "src/components/landing/LandingNav.tsx"),
+test("root page opens JobExplorer directly without landing chrome", () => {
+  const pageSrc = fs.readFileSync(path.join(WEB_ROOT, "src/app/page.tsx"), "utf8");
+  const explorerSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/components/app/JobExplorer.tsx"),
     "utf8"
   );
-  const routes = ["/uygulama", "/ozellikler", "/bolumler", "/mobil", "/sss"];
-  for (const route of routes) {
-    assert.ok(navSrc.includes(`"${route}"`), `LandingNav missing route ${route}`);
-    assert.ok(!navSrc.includes(`"#${route.slice(1)}"`), `LandingNav still uses hash #${route.slice(1)}`);
-    assert.ok(
-      fs.existsSync(path.join(WEB_ROOT, `src/app${route}/page.tsx`)),
-      `Missing dedicated route page src/app${route}/page.tsx`
-    );
-  }
+  assert.ok(pageSrc.includes("JobExplorer"));
+  assert.ok(!pageSrc.includes("LandingNav"));
+  assert.ok(!pageSrc.includes("HeroPreview"));
+  assert.ok(!explorerSrc.includes(">Tanıtım<"));
+  assert.ok(!explorerSrc.includes("app-nav-pills"));
 });

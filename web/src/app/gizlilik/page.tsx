@@ -13,8 +13,8 @@ export default function PrivacyPage() {
           </Link>
           <div className="site-nav__actions">
             <ThemeToggle />
-            <Link href="/ilanlar" className="btn btn-primary">
-              İlanları aç
+            <Link href="/" className="btn btn-primary">
+              İlanlara dön
             </Link>
           </div>
         </div>
@@ -48,7 +48,7 @@ export default function PrivacyPage() {
 
         <div style={{ marginTop: 36 }}>
           <Link href="/" className="btn btn-secondary">
-            ← Ana sayfaya dön
+            ← İlanlara dön
           </Link>
         </div>
       </main>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Globe } from "lucide-react";
+import { ArrowUpRight, Bookmark, CheckCircle2, Globe } from "lucide-react";
 import { useEffect, useState } from "react";
 import { safeHttpUrl } from "@/lib/api";
 import { getJobPlatforms } from "@/lib/jobFilters";
@@ -10,8 +10,10 @@ interface JobCardProps {
   job: JobSummary;
   selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
+  isApplied?: boolean;
   onOpenDetail: (job: JobSummary) => void;
   onToggleSave: (job: JobSummary) => void;
+  onToggleApplied?: (job: JobSummary) => void;
 }
 
 function getInitials(name: string): string {
@@ -32,6 +34,23 @@ function daysRemaining(deadline: string | null): number | null {
   return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+const DEPT_BADGE_CLASSES = [
+  "badge--accent",
+  "badge--violet",
+  "badge--teal",
+  "badge--amber",
+  "badge--coral",
+];
+
+function getDepartmentBadgeClass(category: string | null | undefined): string {
+  if (!category) return "badge--accent";
+  let hash = 0;
+  for (let i = 0; i < category.length; i += 1) {
+    hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
+  }
+  return DEPT_BADGE_CLASSES[hash % DEPT_BADGE_CLASSES.length];
+}
+
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   saved: "Kaydedildi",
   applied: "Başvuruldu",
@@ -42,8 +61,10 @@ export function JobCard({
   job,
   selectedDepartment,
   savedStatus,
+  isApplied = false,
   onOpenDetail,
   onToggleSave,
+  onToggleApplied,
 }: JobCardProps) {
   const [logoBroken, setLogoBroken] = useState(false);
   const logoUrl = safeHttpUrl(job.company_logo_url);
@@ -53,6 +74,7 @@ export function JobCard({
   useEffect(() => {
     setLogoBroken(false);
   }, [logoUrl]);
+
   const facts = [job.location, job.work_model, job.job_type].filter(
     (v) => Boolean(v) && v !== "Bilinmiyor"
   );
@@ -65,6 +87,9 @@ export function JobCard({
         : `${job.department_category} (+${selectedDepartment})`
       : job.department_category
     : null;
+
+  const isSaved = Boolean(savedStatus);
+  const deptBadgeClass = getDepartmentBadgeClass(job.department_category);
 
   return (
     <article
@@ -96,41 +121,57 @@ export function JobCard({
             >
               {job.title}
             </h2>
+            {facts.length > 0 && (
+              <p className="muted" style={{ marginTop: 4, fontSize: 12.5, fontWeight: 500 }}>
+                {facts.join(" · ")}
+              </p>
+            )}
           </div>
         </div>
 
-        <button
-          type="button"
-          className="icon-btn"
-          style={{
-            width: 36,
-            height: 36,
-            borderColor: savedStatus ? "var(--accent)" : undefined,
-            background: savedStatus ? "var(--accent-soft)" : undefined,
-            color: savedStatus ? "var(--accent)" : undefined,
-            flexShrink: 0,
-          }}
-          aria-label={savedStatus ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
-          title={savedStatus ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
-          onClick={() => onToggleSave(job)}
-        >
-          <Bookmark size={16} fill={savedStatus ? "currentColor" : "none"} />
-        </button>
+        <div className="job-card__icon-stack">
+          <button
+            type="button"
+            className={`job-card__mini-icon ${isSaved ? "job-card__mini-icon--saved" : ""}`}
+            aria-label={isSaved ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
+            title={isSaved ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
+            aria-pressed={isSaved}
+            onClick={() => onToggleSave(job)}
+          >
+            <Bookmark size={15} fill={isSaved ? "currentColor" : "none"} />
+          </button>
+
+          {onToggleApplied && (
+            <button
+              type="button"
+              className={`job-card__mini-icon ${isApplied ? "job-card__mini-icon--applied" : ""}`}
+              aria-label={
+                isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
+              }
+              title={
+                isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
+              }
+              aria-pressed={isApplied}
+              onClick={() => onToggleApplied(job)}
+            >
+              <CheckCircle2 size={15} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {!job.is_active && <span className="badge badge--danger">Süresi Doldu</span>}
-        {departmentLabel && <span className="badge badge--accent">{departmentLabel}</span>}
-        {savedStatus && (
-          <span className="badge badge--success">{STATUS_LABELS[savedStatus]}</span>
+        {departmentLabel && <span className={`badge ${deptBadgeClass}`}>{departmentLabel}</span>}
+        {(isApplied || savedStatus === "applied" || savedStatus === "interview") && (
+          <span className="badge badge--success">
+            {savedStatus === "interview" ? STATUS_LABELS.interview : STATUS_LABELS.applied}
+          </span>
+        )}
+        {savedStatus === "saved" && !isApplied && (
+          <span className="badge badge--accent">{STATUS_LABELS.saved}</span>
         )}
       </div>
-
-      {facts.length > 0 && (
-        <p className="muted" style={{ fontSize: 12.5, fontWeight: 500 }}>
-          {facts.join(" · ")}
-        </p>
-      )}
 
       <p className="job-card__summary">
         {job.short_summary && job.short_summary !== "Bilinmiyor"

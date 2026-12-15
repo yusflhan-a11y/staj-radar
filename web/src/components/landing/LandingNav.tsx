@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: "#ozellikler", label: "Özellikler" },
   { href: "#bolumler", label: "Bölümler" },
   { href: "#mobil", label: "Mobil" },
+  { href: "/basvurulanlar", label: "Başvurulanlar" },
   { href: "#sss", label: "SSS" },
 ];
 
@@ -27,11 +28,17 @@ export function LandingNav() {
           </a>
 
           <nav className="site-nav__links" aria-label="Ana gezinme">
-            {NAV_ITEMS.map((item) => (
-              <a key={item.href} href={item.href} className="site-nav__link">
-                {item.label}
-              </a>
-            ))}
+            {NAV_ITEMS.map((item) =>
+              item.href.startsWith("/") ? (
+                <Link key={item.href} href={item.href} className="site-nav__link">
+                  {item.label}
+                </Link>
+              ) : (
+                <a key={item.href} href={item.href} className="site-nav__link">
+                  {item.label}
+                </a>
+              )
+            )}
           </nav>
 
           <div className="site-nav__actions">
@@ -56,16 +63,27 @@ export function LandingNav() {
       {menuOpen && (
         <div className="mobile-drawer" role="dialog" aria-label="Mobil menü">
           <div className="mobile-drawer__list">
-            {NAV_ITEMS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="mobile-drawer__link"
-                onClick={() => setMenuOpen(false)}
-              >
-                {item.label}
-              </a>
-            ))}
+            {NAV_ITEMS.map((item) =>
+              item.href.startsWith("/") ? (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="mobile-drawer__link"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="mobile-drawer__link"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {item.label}
+                </a>
+              )
+            )}
           </div>
 
           <Link

@@ -96,12 +96,12 @@ DETAIL_HTML = """
 class TestKariyerScraper(unittest.TestCase):
     def test_location_work_model_and_job_type_normalization(self) -> None:
         loc, cities, has_extra = KariyerScraper._normalize_locations("İstanbul(Asya)")
-        self.assertEqual(loc, "İstanbul (Asya)")
+        self.assertEqual(loc, "İstanbul (Anadolu)")
         self.assertEqual(cities, ["İstanbul"])
         self.assertFalse(has_extra)
 
         loc_avr, cities_avr, _ = KariyerScraper._normalize_locations("İstanbul(Avr.) (Beşiktaş)")
-        self.assertEqual(loc_avr, "İstanbul (Avr.)")
+        self.assertEqual(loc_avr, "İstanbul (Avrupa)")
         self.assertEqual(cities_avr, ["İstanbul"])
 
         loc_plus, cities_plus, has_plus = KariyerScraper._normalize_locations("Ankara +2")
@@ -112,7 +112,7 @@ class TestKariyerScraper(unittest.TestCase):
         loc_il_daha, cities_il_daha, has_il_daha = KariyerScraper._normalize_locations(
             "İstanbul(Asya) +57 il daha"
         )
-        self.assertEqual(loc_il_daha, "İstanbul (Asya) (+57)")
+        self.assertEqual(loc_il_daha, "İstanbul (Anadolu) (+57)")
         self.assertEqual(cities_il_daha, ["İstanbul"])
         self.assertTrue(has_il_daha)
 
@@ -133,7 +133,7 @@ class TestKariyerScraper(unittest.TestCase):
             "https://www.kariyer.net/is-ilani/electricfil-uzun-donem-muhasebe-stajyeri-4615167",
         )
         self.assertEqual(str(first.company_logo_url), "https://img-kariyer.mncdn.com/logo1.png")
-        self.assertEqual(first.location, "İstanbul (Asya)")
+        self.assertEqual(first.location, "İstanbul (Anadolu)")
         self.assertEqual(first.all_locations, ["İstanbul"])
         self.assertEqual(first.work_model, "Hibrit")
         self.assertEqual(first.job_type, "Tam Zamanlı")

@@ -237,12 +237,12 @@ class KariyerScraper(BaseScraper):
         display_parts: List[str] = []
 
         for part in raw_parts:
-            # Yaka bilgisini koru (`İstanbul(Asya)` -> display `İstanbul (Asya)`, city `İstanbul`)
-            side_match = re.search(r"\((asya|avr\.?|avrupa)\)", part, flags=re.IGNORECASE)
+            # Yaka bilgisini okunaklı koru (`İstanbul(Asya)` -> `İstanbul (Anadolu)`, `İstanbul(Avr.)` -> `İstanbul (Avrupa)`)
+            side_match = re.search(r"\((asya|anadolu|avr\.?|avrupa)\)", part, flags=re.IGNORECASE)
             side_label = None
             if side_match:
                 raw_side = _tr_lower(side_match.group(1))
-                side_label = "Asya" if raw_side == "asya" else "Avr."
+                side_label = "Anadolu" if raw_side in ("asya", "anadolu") else "Avrupa"
 
             base_city = re.sub(r"\([^)]*\)", "", part).strip(" -–,/")
             if not base_city:

@@ -43,7 +43,7 @@ import {
 export default function ExploreScreen() {
   const { colors, resolvedTheme, toggleQuick } = useTheme();
   const { apiUrl, previewMode, setPreviewMode } = useAppConfig();
-  const { savedMap, toggleSave } = useBookmarks();
+  const { savedMap, appliedMap, toggleSave, toggleApplied } = useBookmarks();
 
   const [tab, setTab] = useState<"active" | "expired">("active");
   const [filters, setFilters] = useState<FilterState>(() => createInitialFilters("active"));
@@ -401,7 +401,9 @@ export default function ExploreScreen() {
             job={item}
             selectedDepartment={filters.department}
             savedStatus={savedMap[item.id]?.status}
+            isApplied={Boolean(appliedMap[item.id])}
             onToggleSave={() => toggleSave(item)}
+            onToggleApplied={() => toggleApplied(item)}
             onPress={() =>
               router.push({
                 pathname: "/job/[id]",

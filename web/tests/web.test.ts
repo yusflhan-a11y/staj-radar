@@ -122,7 +122,9 @@ test("mapSortForTab and getSortOptionsForTab map active/expired sorts cleanly", 
   assert.equal(mapSortForTab("newest", "expired"), "expired_desc");
   assert.equal(mapSortForTab("expired_desc", "active"), "newest");
   assert.equal(mapSortForTab("expired_desc", "saved"), "newest");
+  assert.equal(mapSortForTab("expired_desc", "applied"), "newest");
   assert.equal(mapSortForTab("deadline_asc", "expired"), "deadline_asc");
+  assert.equal(mapSortForTab("deadline_asc", "applied"), "deadline_asc");
   assert.equal(mapSortForTab("company_asc", "active"), "company_asc");
 
   assert.deepEqual(getSortOptionsForTab("expired"), [
@@ -132,6 +134,7 @@ test("mapSortForTab and getSortOptionsForTab map active/expired sorts cleanly", 
     "company_asc",
   ]);
   assert.ok(getSortOptionsForTab("active").includes("newest"));
+  assert.ok(getSortOptionsForTab("applied").includes("newest"));
 });
 
 test("getJobPlatforms returns unique primary + alternate platforms", () => {

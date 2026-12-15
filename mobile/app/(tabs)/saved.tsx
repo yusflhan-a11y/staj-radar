@@ -20,7 +20,14 @@ const STATUS_FILTERS: { key: "all" | ApplicationStatus; label: string }[] = [
 export default function SavedScreen() {
   const { colors } = useTheme();
   const { apiUrl, previewMode } = useAppConfig();
-  const { savedList, toggleSave, setStatus, refreshSavedJobs } = useBookmarks();
+  const {
+    savedList,
+    appliedMap,
+    toggleSave,
+    toggleApplied,
+    setStatus,
+    refreshSavedJobs,
+  } = useBookmarks();
   const [filter, setFilter] = useState<"all" | ApplicationStatus>("all");
 
   useFocusEffect(
@@ -84,7 +91,9 @@ export default function SavedScreen() {
             <JobCard
               job={item.job}
               savedStatus={item.status}
+              isApplied={Boolean(appliedMap[item.job.id])}
               onToggleSave={() => toggleSave(item.job)}
+              onToggleApplied={() => toggleApplied(item.job)}
               onPress={() =>
                 router.push({
                   pathname: "/job/[id]",

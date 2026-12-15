@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark, Check, Copy, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, Check, CheckCircle2, Copy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { safeHttpUrl } from "@/lib/api";
 import { ApplicationStatus, JobDetail, JobSummary } from "@/types/job";
@@ -11,8 +11,10 @@ interface JobDetailDrawerProps {
   loading: boolean;
   error: string | null;
   savedStatus?: ApplicationStatus;
+  isApplied?: boolean;
   onClose: () => void;
   onToggleSave: (job: JobSummary) => void;
+  onToggleApplied?: (job: JobSummary) => void;
   onChangeStatus: (job: JobSummary, status: ApplicationStatus) => void;
 }
 
@@ -28,8 +30,10 @@ export function JobDetailDrawer({
   loading,
   error,
   savedStatus,
+  isApplied = false,
   onClose,
   onToggleSave,
+  onToggleApplied,
   onChangeStatus,
 }: JobDetailDrawerProps) {
   const [copied, setCopied] = useState(false);
@@ -101,7 +105,7 @@ export function JobDetailDrawer({
 
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn drawer-head__close"
             onClick={onClose}
             aria-label="Detay penceresini kapat"
           >
@@ -122,17 +126,37 @@ export function JobDetailDrawer({
               gap: 10,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span className="filter-label">Başvuru Takibi</span>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ minHeight: 32, padding: "0 10px", fontSize: 12.5 }}
-                onClick={() => onToggleSave(activeData)}
-              >
-                <Bookmark size={14} fill={savedStatus ? "currentColor" : "none"} />
-                <span>{savedStatus ? "Kayıttan çıkar" : "Kaydet"}</span>
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: "0 10px", fontSize: 12.5 }}
+                  onClick={() => onToggleSave(activeData)}
+                >
+                  <Bookmark size={14} fill={savedStatus ? "currentColor" : "none"} />
+                  <span>{savedStatus ? "Kayıttan çıkar" : "Kaydet"}</span>
+                </button>
+                {onToggleApplied && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{
+                      minHeight: 32,
+                      padding: "0 10px",
+                      fontSize: 12.5,
+                      borderColor: isApplied ? "var(--success-border)" : undefined,
+                      background: isApplied ? "var(--success-bg)" : undefined,
+                      color: isApplied ? "var(--success-ink)" : undefined,
+                    }}
+                    onClick={() => onToggleApplied(activeData)}
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>{isApplied ? "Başvuruldu" : "Başvurdum"}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -271,7 +295,7 @@ export function JobDetailDrawer({
             href={applyHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn btn-primary"
+            className="btn btn-coral"
           >
             <span>Orijinal İlanda Başvur</span>
             <ArrowUpRight size={16} />

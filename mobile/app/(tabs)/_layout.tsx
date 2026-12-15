@@ -6,7 +6,7 @@ import { useTheme } from "@/theme/ThemeContext";
 
 export default function TabsLayout() {
   const { colors } = useTheme();
-  const { savedList } = useBookmarks();
+  const { savedList, appliedList } = useBookmarks();
 
   return (
     <Tabs
@@ -40,6 +40,16 @@ export default function TabsLayout() {
           tabBarBadge: savedList.length > 0 ? savedList.length : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="bookmark-outline" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="applied"
+        options={{
+          title: "Başvurulanlar",
+          tabBarBadge: appliedList.length > 0 ? appliedList.length : undefined,
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="checkmark-circle-outline" size={size} color={color} />
           ),
         }}
       />

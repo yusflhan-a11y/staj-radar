@@ -11,8 +11,10 @@ interface JobCardProps {
   job: JobSummary;
   selectedDepartment?: string;
   savedStatus?: ApplicationStatus;
+  isApplied?: boolean;
   onPress: () => void;
   onToggleSave: () => void;
+  onToggleApplied?: () => void;
 }
 
 function daysRemaining(deadline: string | null): number | null {
@@ -35,8 +37,10 @@ export function JobCard({
   job,
   selectedDepartment,
   savedStatus,
+  isApplied = false,
   onPress,
   onToggleSave,
+  onToggleApplied,
 }: JobCardProps) {
   const { colors } = useTheme();
   const platforms = getJobPlatforms(job);
@@ -78,24 +82,49 @@ export function JobCard({
           </View>
         </View>
 
-        <Pressable
-          onPress={onToggleSave}
-          hitSlop={10}
-          accessibilityLabel={savedStatus ? "Kaydı kaldır" : "İlanı kaydet"}
-          style={[
-            styles.bookmarkBtn,
-            {
-              backgroundColor: savedStatus ? colors.accentSoft : colors.surfaceAlt,
-              borderColor: savedStatus ? colors.accent : colors.line,
-            },
-          ]}
-        >
-          <Ionicons
-            name={savedStatus ? "bookmark" : "bookmark-outline"}
-            size={17}
-            color={savedStatus ? colors.accent : colors.muted}
-          />
-        </Pressable>
+        <View style={styles.actionStack}>
+          <Pressable
+            onPress={onToggleSave}
+            hitSlop={8}
+            accessibilityLabel={savedStatus ? "Kaydı kaldır" : "İlanı kaydet"}
+            style={[
+              styles.bookmarkBtn,
+              {
+                backgroundColor: savedStatus ? colors.accentSoft : colors.surfaceAlt,
+                borderColor: savedStatus ? colors.accent : colors.line,
+              },
+            ]}
+          >
+            <Ionicons
+              name={savedStatus ? "bookmark" : "bookmark-outline"}
+              size={16}
+              color={savedStatus ? colors.accent : colors.muted}
+            />
+          </Pressable>
+
+          {onToggleApplied && (
+            <Pressable
+              onPress={onToggleApplied}
+              hitSlop={8}
+              accessibilityLabel={
+                isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
+              }
+              style={[
+                styles.bookmarkBtn,
+                {
+                  backgroundColor: isApplied ? colors.successBg : colors.surfaceAlt,
+                  borderColor: isApplied ? colors.successInk : colors.line,
+                },
+              ]}
+            >
+              <Ionicons
+                name={isApplied ? "checkmark-circle" : "checkmark-circle-outline"}
+                size={16}
+                color={isApplied ? colors.successInk : colors.muted}
+              />
+            </Pressable>
+          )}
+        </View>
       </View>
 
       <View style={styles.badges}>
@@ -202,9 +231,14 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 21,
   },
+  actionStack: {
+    flexDirection: "column",
+    gap: 6,
+    alignItems: "center",
+  },
   bookmarkBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",

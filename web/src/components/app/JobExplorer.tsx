@@ -46,15 +46,28 @@ import {
   SavedJobEntry,
 } from "@/types/job";
 
-type ViewTab = "active" | "expired" | "saved";
+type ViewTab = "active" | "expired" | "saved" | "applied";
+
+interface JobExplorerProps {
+  initialTab?: ViewTab;
+}
 
 const SAVED_STORAGE_KEY = "staj-radar-saved-jobs";
+const APPLIED_STORAGE_KEY = "staj-radar-applied-jobs";
 
-export function JobExplorer() {
+export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const searchParams = useSearchParams();
   const initialDept = searchParams.get("department") || "";
+  const queryTab = searchParams.get("tab");
+  const resolvedInitialTab: ViewTab =
+    queryTab === "active" ||
+    queryTab === "expired" ||
+    queryTab === "saved" ||
+    queryTab === "applied"
+      ? queryTab
+      : initialTab;
 
-  const [tab, setTab] = useState<ViewTab>("active");
+  const [tab, setTab] = useState<ViewTab>(resolvedInitialTab);
   const [department, setDepartment] = useState<string>(initialDept);
   const [city, setCity] = useState<string>("");
   const [includeNationwide, setIncludeNationwide] = useState<boolean>(true);
@@ -78,11 +91,14 @@ export function JobExplorer() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [savedRefreshing, setSavedRefreshing] = useState<boolean>(false);
+  const [appliedRefreshing, setAppliedRefreshing] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<boolean>(false);
 
   const [savedMap, setSavedMap] = useState<Record<number, SavedJobEntry>>({});
   const savedMapRef = useRef<Record<number, SavedJobEntry>>({});
+  const [appliedMap, setAppliedMap] = useState<Record<number, SavedJobEntry>>({});
+  const appliedMapRef = useRef<Record<number, SavedJobEntry>>({});
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
   // API Server URL Modal
@@ -96,42 +112,75 @@ export function JobExplorer() {
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  // Load saved jobs + api url on mount
+  // Load saved + applied jobs + api url on mount
   useEffect(() => {
     setApiUrlInput(getApiBaseUrl());
+    let loadedSaved: Record<number, SavedJobEntry> = {};
     try {
       const raw = localStorage.getItem(SAVED_STORAGE_KEY);
       if (raw) {
-        setSavedMap(JSON.parse(raw) as Record<number, SavedJobEntry>);
+        loadedSaved = JSON.parse(raw) as Record<number, SavedJobEntry>;
+        setSavedMap(loadedSaved);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    try {
+      const rawApplied = localStorage.getItem(APPLIED_STORAGE_KEY);
+      if (rawApplied) {
+        setAppliedMap(JSON.parse(rawApplied) as Record<number, SavedJobEntry>);
+      } else {
+        const seeded: Record<number, SavedJobEntry> = {};
+        for (const [key, entry] of Object.entries(loadedSaved)) {
+          if (entry.status === "applied" || entry.status === "interview") {
+            seeded[Number(key)] = entry;
+          }
+        }
+        if (Object.keys(seeded).length > 0) {
+          setAppliedMap(seeded);
+          localStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(seeded));
+        }
       }
     } catch {
       // Ignore storage errors
     }
   }, []);
 
-  // Keep ref in sync for saved-tab refresh
+  // Keep refs in sync for tab refresh
   useEffect(() => {
     savedMapRef.current = savedMap;
   }, [savedMap]);
 
-  // Refresh saved jobs from API when entering saved tab
   useEffect(() => {
-    if (tab !== "saved" || previewMode) return;
-    const ids = Object.keys(savedMapRef.current)
+    appliedMapRef.current = appliedMap;
+  }, [appliedMap]);
+
+  // Refresh saved or applied jobs from API when entering tab
+  useEffect(() => {
+    if ((tab !== "saved" && tab !== "applied") || previewMode) return;
+    const targetRef = tab === "applied" ? appliedMapRef.current : savedMapRef.current;
+    const ids = Object.keys(targetRef)
       .map((id) => Number(id))
       .filter((id) => Number.isFinite(id) && id > 0);
     if (ids.length === 0) return;
 
     let cancelled = false;
-    setSavedRefreshing(true);
+    if (tab === "applied") {
+      setAppliedRefreshing(true);
+    } else {
+      setSavedRefreshing(true);
+    }
     Promise.allSettled(ids.map((id) => fetchJobDetail(id)))
       .then((results) => {
         if (cancelled) return;
-        setSavedMap((prev) => {
+        const setter = tab === "applied" ? setAppliedMap : setSavedMap;
+        const storageKey = tab === "applied" ? APPLIED_STORAGE_KEY : SAVED_STORAGE_KEY;
+        setter((prev) => {
           const merged = mergeRefreshedSavedMap(prev, results);
           if (merged !== prev) {
             try {
-              localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(merged));
+              localStorage.setItem(storageKey, JSON.stringify(merged));
             } catch {
               // Ignore storage errors
             }
@@ -140,7 +189,13 @@ export function JobExplorer() {
         });
       })
       .finally(() => {
-        if (!cancelled) setSavedRefreshing(false);
+        if (!cancelled) {
+          if (tab === "applied") {
+            setAppliedRefreshing(false);
+          } else {
+            setSavedRefreshing(false);
+          }
+        }
       });
 
     return () => {
@@ -166,6 +221,15 @@ export function JobExplorer() {
     }
   };
 
+  const persistAppliedMap = (next: Record<number, SavedJobEntry>) => {
+    setAppliedMap(next);
+    try {
+      localStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const handleToggleSave = (job: JobSummary) => {
     const next = { ...savedMap };
     if (next[job.id]) {
@@ -173,23 +237,65 @@ export function JobExplorer() {
     } else {
       next[job.id] = {
         job,
-        status: "saved",
+        status: appliedMap[job.id]?.status === "interview" ? "interview" : "saved",
         savedAt: new Date().toISOString(),
       };
     }
     persistSavedMap(next);
   };
 
-  const handleChangeStatus = (job: JobSummary, status: ApplicationStatus) => {
-    const next = {
-      ...savedMap,
-      [job.id]: {
+  const handleToggleApplied = (job: JobSummary) => {
+    const nextApplied = { ...appliedMap };
+    if (nextApplied[job.id]) {
+      delete nextApplied[job.id];
+      persistAppliedMap(nextApplied);
+      if (savedMap[job.id] && savedMap[job.id].status !== "saved") {
+        persistSavedMap({
+          ...savedMap,
+          [job.id]: { ...savedMap[job.id], status: "saved" },
+        });
+      }
+    } else {
+      const entry: SavedJobEntry = {
         job,
-        status,
-        savedAt: savedMap[job.id]?.savedAt || new Date().toISOString(),
-      },
+        status: "applied",
+        savedAt: new Date().toISOString(),
+      };
+      nextApplied[job.id] = entry;
+      persistAppliedMap(nextApplied);
+      if (savedMap[job.id]) {
+        persistSavedMap({
+          ...savedMap,
+          [job.id]: { ...savedMap[job.id], job, status: "applied" },
+        });
+      }
+    }
+  };
+
+  const handleChangeStatus = (job: JobSummary, status: ApplicationStatus) => {
+    const entry: SavedJobEntry = {
+      job,
+      status,
+      savedAt: savedMap[job.id]?.savedAt || new Date().toISOString(),
     };
-    persistSavedMap(next);
+    persistSavedMap({
+      ...savedMap,
+      [job.id]: entry,
+    });
+    if (status === "applied" || status === "interview") {
+      persistAppliedMap({
+        ...appliedMap,
+        [job.id]: {
+          job,
+          status,
+          savedAt: appliedMap[job.id]?.savedAt || new Date().toISOString(),
+        },
+      });
+    } else if (appliedMap[job.id]) {
+      const nextApplied = { ...appliedMap };
+      delete nextApplied[job.id];
+      persistAppliedMap(nextApplied);
+    }
   };
 
   const loadMeta = useCallback(async () => {
@@ -214,7 +320,7 @@ export function JobExplorer() {
   }, [previewMode]);
 
   const loadJobs = useCallback(async () => {
-    if (tab === "saved") {
+    if (tab === "saved" || tab === "applied") {
       setLoading(false);
       setApiError(null);
       return;
@@ -415,6 +521,7 @@ export function JobExplorer() {
   }, [department, debouncedSearch, city, workModel, jobType, platform, tab, days]);
 
   const savedEntries = useMemo(() => Object.values(savedMap), [savedMap]);
+  const appliedEntries = useMemo(() => Object.values(appliedMap), [appliedMap]);
   const filteredSavedJobs = useMemo(
     () =>
       filterAndSortJobs(
@@ -442,7 +549,39 @@ export function JobExplorer() {
       sort,
     ]
   );
-  const displayedJobs = tab === "saved" ? filteredSavedJobs : jobs;
+  const filteredAppliedJobs = useMemo(
+    () =>
+      filterAndSortJobs(
+        appliedEntries.map((e) => e.job),
+        {
+          department,
+          city,
+          includeNationwide,
+          workModel,
+          jobType,
+          platform,
+          search: debouncedSearch,
+          sort,
+        }
+      ),
+    [
+      appliedEntries,
+      department,
+      city,
+      includeNationwide,
+      workModel,
+      jobType,
+      platform,
+      debouncedSearch,
+      sort,
+    ]
+  );
+  const displayedJobs =
+    tab === "saved"
+      ? filteredSavedJobs
+      : tab === "applied"
+      ? filteredAppliedJobs
+      : jobs;
 
   const platformOptions = useMemo(() => {
     const apiPlatforms = filterOptions?.platforms?.map((p) => p.name).filter(Boolean) ?? [];
@@ -514,8 +653,20 @@ export function JobExplorer() {
               <Link href="/" className="app-nav-pill">
                 Tanıtım
               </Link>
-              <Link href="/ilanlar" className="app-nav-pill app-nav-pill--active">
+              <Link
+                href="/ilanlar"
+                className={`app-nav-pill ${tab !== "applied" ? "app-nav-pill--active" : ""}`}
+              >
                 İlanlar
+              </Link>
+              <Link
+                href="/basvurulanlar"
+                className={`app-nav-pill ${tab === "applied" ? "app-nav-pill--active" : ""}`}
+              >
+                <span>Başvurulanlar</span>
+                {appliedEntries.length > 0 && (
+                  <span className="app-nav-badge">{appliedEntries.length}</span>
+                )}
               </Link>
             </nav>
           </div>
@@ -592,6 +743,59 @@ export function JobExplorer() {
           </div>
         )}
 
+        {/* Prominent Top Search Bar */}
+        <form
+          className="explorer-search-bar"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDebouncedSearch(searchInput);
+            setPage(1);
+          }}
+        >
+          <div className="explorer-search-bar__input-wrap">
+            <Search
+              size={16}
+              style={{
+                position: "absolute",
+                left: 4,
+                color: "var(--muted)",
+                pointerEvents: "none",
+              }}
+            />
+            <input
+              type="search"
+              className="explorer-search-bar__input"
+              aria-label="İlanlarda ara"
+              placeholder="Pozisyon, şirket veya beceri ara (ör. Python, Finans, Staj)..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </div>
+          {searchInput && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 34, height: 34 }}
+              aria-label="Aramayı temizle"
+              onClick={() => {
+                setSearchInput("");
+                setDebouncedSearch("");
+                setPage(1);
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn btn-coral"
+            style={{ minHeight: 38, padding: "0 18px", fontSize: 13.5 }}
+          >
+            Ara
+          </button>
+        </form>
+
         {/* Top Toolbar */}
         <div className="explorer-toolbar">
           <div className="segmented-tabs" role="tablist" aria-label="İlan görünümü">
@@ -634,6 +838,19 @@ export function JobExplorer() {
             >
               Kaydedilenler ({savedEntries.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "applied"}
+              className={`segmented-tab ${tab === "applied" ? "segmented-tab--active" : ""}`}
+              onClick={() => {
+                setTab("applied");
+                setSort((prev) => mapSortForTab(prev, "applied"));
+                setPage(1);
+              }}
+            >
+              Başvurulanlar ({appliedEntries.length})
+            </button>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -644,6 +861,12 @@ export function JobExplorer() {
                   : activeChips.length > 0
                   ? `${displayedJobs.length} / ${savedEntries.length} kayıtlı ilan`
                   : `${savedEntries.length} kayıtlı ilan`
+                : tab === "applied"
+                ? appliedRefreshing
+                  ? "Başvurular güncelleniyor..."
+                  : activeChips.length > 0
+                  ? `${displayedJobs.length} / ${appliedEntries.length} başvurulan ilan`
+                  : `${appliedEntries.length} başvurulan ilan`
                 : loading
                 ? "İlanlar yükleniyor..."
                 : `Toplam ${total} ilan`}
@@ -950,13 +1173,19 @@ export function JobExplorer() {
                 <p style={{ fontSize: 16, fontWeight: 500 }}>
                   {tab === "saved" && savedEntries.length === 0
                     ? "Henüz kaydettiğiniz bir ilan yok."
+                    : tab === "applied" && appliedEntries.length === 0
+                    ? "Henüz başvurduğunuz bir ilan yok."
                     : tab === "saved"
                     ? "Seçili filtrelere uygun kayıtlı ilan bulunamadı."
+                    : tab === "applied"
+                    ? "Seçili filtrelere uygun başvurulan ilan bulunamadı."
                     : "Seçili filtrelere uygun ilan bulunamadı."}
                 </p>
                 <p className="muted" style={{ marginTop: 6, fontSize: 14 }}>
                   {tab === "saved" && savedEntries.length === 0
-                    ? "İlan kartlarındaki kaydet simgesine basarak başvurularınızı burada takip edebilirsiniz."
+                    ? "İlan kartlarındaki kaydet simgesine basarak ilgilendiğiniz ilanları burada toplayabilirsiniz."
+                    : tab === "applied" && appliedEntries.length === 0
+                    ? "İlan kartlarında kaydet simgesinin altındaki onay ikonuna basarak başvurduklarınızı burada listeleyebilirsiniz."
                     : "Filtreleri temizleyip tekrar deneyebilirsiniz."}
                 </p>
                 {activeChips.length > 0 && (
@@ -978,15 +1207,17 @@ export function JobExplorer() {
                     job={job}
                     selectedDepartment={department}
                     savedStatus={savedMap[job.id]?.status}
+                    isApplied={Boolean(appliedMap[job.id])}
                     onOpenDetail={openDetail}
                     onToggleSave={handleToggleSave}
+                    onToggleApplied={handleToggleApplied}
                   />
                 ))}
               </div>
             )}
 
             {/* Pagination */}
-            {tab !== "saved" && totalPages > 1 && (
+            {tab !== "saved" && tab !== "applied" && totalPages > 1 && (
               <nav
                 aria-label="Sayfalama"
                 style={{
@@ -1035,8 +1266,10 @@ export function JobExplorer() {
         loading={detailLoading}
         error={detailError}
         savedStatus={selectedJob ? savedMap[selectedJob.id]?.status : undefined}
+        isApplied={selectedJob ? Boolean(appliedMap[selectedJob.id]) : false}
         onClose={() => setSelectedJob(null)}
         onToggleSave={handleToggleSave}
+        onToggleApplied={handleToggleApplied}
         onChangeStatus={handleChangeStatus}
       />
 

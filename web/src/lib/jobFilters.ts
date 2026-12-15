@@ -16,7 +16,7 @@ export interface JobFilterCriteria {
 
 export function mapSortForTab(
   currentSort: string,
-  nextTab: "active" | "expired" | "saved"
+  nextTab: "active" | "expired" | "saved" | "applied"
 ): string {
   if (nextTab === "expired") {
     if (!currentSort || currentSort === "newest") return "expired_desc";
@@ -27,7 +27,7 @@ export function mapSortForTab(
 }
 
 export function getSortOptionsForTab(
-  tab: "active" | "expired" | "saved",
+  tab: "active" | "expired" | "saved" | "applied",
   apiSortOptions?: string[]
 ): string[] {
   if (tab === "expired") {

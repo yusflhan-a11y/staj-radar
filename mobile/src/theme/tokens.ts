@@ -9,6 +9,7 @@ export interface ThemePalette {
   accent: string;
   accentSoft: string;
   accentInk: string;
+  coral: string;
   warnBg: string;
   warnInk: string;
   dangerBg: string;
@@ -18,40 +19,42 @@ export interface ThemePalette {
 }
 
 export const LIGHT_PALETTE: ThemePalette = {
-  bg: "#F8F9FA",
+  bg: "#F4F6FC",
   surface: "#FFFFFF",
-  surfaceAlt: "#EFF2F5",
-  ink: "#111820",
-  muted: "#52606D",
-  line: "rgba(17, 24, 32, 0.10)",
-  lineStrong: "rgba(17, 24, 32, 0.20)",
-  accent: "#0B6E75",
-  accentSoft: "#E4F3F4",
+  surfaceAlt: "#EDF1FA",
+  ink: "#161D36",
+  muted: "#5D6785",
+  line: "rgba(46, 58, 140, 0.10)",
+  lineStrong: "rgba(46, 58, 140, 0.18)",
+  accent: "#3142A8",
+  accentSoft: "#EEF0FF",
   accentInk: "#FFFFFF",
-  warnBg: "#FEF3C7",
-  warnInk: "#92400E",
+  coral: "#FF6B4A",
+  warnBg: "#FFF7E6",
+  warnInk: "#B45309",
   dangerBg: "#FEF2F2",
-  dangerInk: "#B42318",
-  successBg: "#ECFDF5",
-  successInk: "#065F46",
+  dangerInk: "#DC2626",
+  successBg: "#E7FAF3",
+  successInk: "#057A55",
 };
 
 export const DARK_PALETTE: ThemePalette = {
-  bg: "#0B0F14",
-  surface: "#131A22",
-  surfaceAlt: "#1B2430",
-  ink: "#F1F5F9",
-  muted: "#94A3B8",
-  line: "rgba(241, 245, 249, 0.10)",
-  lineStrong: "rgba(241, 245, 249, 0.20)",
-  accent: "#2DD4BF",
-  accentSoft: "rgba(45, 212, 191, 0.14)",
-  accentInk: "#062426",
+  bg: "#0C1021",
+  surface: "#141A31",
+  surfaceAlt: "#1B2340",
+  ink: "#EEF2FF",
+  muted: "#9AA6C9",
+  line: "rgba(154, 166, 201, 0.14)",
+  lineStrong: "rgba(154, 166, 201, 0.24)",
+  accent: "#7C8CFF",
+  accentSoft: "rgba(124, 140, 255, 0.16)",
+  accentInk: "#0C1021",
+  coral: "#FF7F63",
   warnBg: "rgba(245, 158, 11, 0.14)",
   warnInk: "#FCD34D",
   dangerBg: "rgba(239, 68, 68, 0.14)",
   dangerInk: "#FCA5A5",
-  successBg: "rgba(16, 185, 129, 0.14)",
+  successBg: "rgba(16, 185, 129, 0.16)",
   successInk: "#6EE7B7",
 };
 
@@ -64,8 +67,8 @@ export const SPACING = {
 } as const;
 
 export const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
+  sm: 10,
+  md: 14,
+  lg: 18,
   pill: 999,
 } as const;

@@ -207,7 +207,7 @@ export default function ExploreScreen() {
                   fontSize: 13,
                 }}
               >
-                {t === "active" ? "Aktif İlanlar" : `Son ${filters.days} Gün Kapanan`}
+                {t === "active" ? "Aktif İlanlar" : "Geçmiş"}
               </Text>
             </Pressable>
           );

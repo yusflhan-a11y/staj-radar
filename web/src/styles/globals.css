@@ -1470,13 +1470,6 @@ button, input, select {
   font-weight: 600;
 }
 
-.job-card__meta-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 .job-card__company {
   font-size: 12.5px;
   font-weight: 500;
@@ -1485,17 +1478,6 @@ button, input, select {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.job-card__source {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  border-left: 1px solid var(--line-strong);
-  padding-left: 8px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  letter-spacing: 0.01em;
 }
 
 .job-card__title {
@@ -1524,6 +1506,22 @@ button, input, select {
   -webkit-box-orient: vertical;
   overflow: hidden;
   flex: 1;
+}
+
+.job-card__source-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+.job-card__source-name {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--ink);
+  opacity: 0.78;
 }
 
 .job-card__footer {

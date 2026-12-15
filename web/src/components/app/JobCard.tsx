@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Bookmark } from "lucide-react";
+import { ArrowUpRight, Bookmark, Globe } from "lucide-react";
 import { useEffect, useState } from "react";
 import { safeHttpUrl } from "@/lib/api";
 import { getJobPlatforms } from "@/lib/jobFilters";
@@ -89,14 +89,7 @@ export function JobCard({
           </div>
 
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="job-card__meta-top">
-              <p className="job-card__company">{job.company_name}</p>
-              {platforms.length > 0 && (
-                <span className="job-card__source mono" title="İlan kaynağı">
-                  {platforms.join(" + ")}
-                </span>
-              )}
-            </div>
+            <p className="job-card__company">{job.company_name}</p>
             <h2
               className="job-card__title"
               onClick={() => onOpenDetail(job)}
@@ -144,6 +137,14 @@ export function JobCard({
           ? job.short_summary
           : "İlanın tam açıklamasını görmek için Detaylar butonuna tıklayın."}
       </p>
+
+      {platforms.length > 0 && (
+        <div className="job-card__source-row">
+          <Globe size={12} aria-hidden="true" />
+          <span>Kaynak:</span>
+          <span className="job-card__source-name">{platforms.join(" + ")}</span>
+        </div>
+      )}
 
       <div className="job-card__footer">
         <span

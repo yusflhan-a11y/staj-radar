@@ -619,7 +619,7 @@ export function JobExplorer() {
                 setPage(1);
               }}
             >
-              Son 30 Günde Kapananlar
+              Geçmiş
             </button>
             <button
               type="button"

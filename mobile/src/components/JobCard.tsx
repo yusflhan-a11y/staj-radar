@@ -69,19 +69,9 @@ export function JobCard({
         <View style={styles.brandRow}>
           <CompanyLogo logoUrl={job.company_logo_url} companyName={job.company_name} />
           <View style={styles.titleCol}>
-            <View style={styles.metaTop}>
-              <Text style={[styles.company, { color: colors.muted }]} numberOfLines={1}>
-                {job.company_name}
-              </Text>
-              {platforms.length > 0 && (
-                <Text
-                  style={[styles.sourceText, { color: colors.muted, borderLeftColor: colors.lineStrong }]}
-                  numberOfLines={1}
-                >
-                  {platforms.join(" + ")}
-                </Text>
-              )}
-            </View>
+            <Text style={[styles.company, { color: colors.muted }]} numberOfLines={1}>
+              {job.company_name}
+            </Text>
             <Text style={[styles.title, { color: colors.ink }]} numberOfLines={2}>
               {job.title}
             </Text>
@@ -140,6 +130,15 @@ export function JobCard({
           : "Detayları görmek ve başvurmak için dokunun."}
       </Text>
 
+      {platforms.length > 0 && (
+        <View style={styles.sourceRow}>
+          <Ionicons name="globe-outline" size={12} color={colors.muted} />
+          <Text style={[styles.sourceRowText, { color: colors.muted }]} numberOfLines={1}>
+            Kaynak: <Text style={{ color: colors.ink, fontWeight: "600" }}>{platforms.join(" + ")}</Text>
+          </Text>
+        </View>
+      )}
+
       <View style={[styles.footer, { borderTopColor: colors.line }]}>
         <Text
           style={[
@@ -184,22 +183,18 @@ const styles = StyleSheet.create({
   titleCol: {
     flex: 1,
   },
-  metaTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
   company: {
     fontSize: 12.5,
     fontWeight: "600",
-    flexShrink: 1,
   },
-  sourceText: {
-    fontSize: 11,
+  sourceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  sourceRowText: {
+    fontSize: 11.5,
     fontWeight: "500",
-    borderLeftWidth: 1,
-    paddingLeft: 8,
-    flexShrink: 0,
   },
   title: {
     marginTop: 2,

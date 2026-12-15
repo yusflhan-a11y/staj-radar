@@ -2,42 +2,46 @@
 
 import { ArrowRight, Menu, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 const NAV_ITEMS = [
-  { href: "#uygulama", label: "Uygulama" },
-  { href: "#ozellikler", label: "Özellikler" },
-  { href: "#bolumler", label: "Bölümler" },
-  { href: "#mobil", label: "Mobil" },
-  { href: "#sss", label: "SSS" },
+  { href: "/uygulama", label: "Uygulama" },
+  { href: "/ozellikler", label: "Özellikler" },
+  { href: "/bolumler", label: "Bölümler" },
+  { href: "/mobil", label: "Mobil" },
+  { href: "/sss", label: "SSS" },
 ];
 
 export function LandingNav() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const pathname = usePathname();
 
   return (
     <>
       <header className="site-nav">
         <div className="wrap site-nav__inner">
-          <a href="#ust" className="brand-link">
+          <Link href="/" className="brand-link" onClick={() => setMenuOpen(false)}>
             <BrandMark size={28} />
             <span>Staj Radar</span>
-          </a>
+          </Link>
 
           <nav className="site-nav__links" aria-label="Ana gezinme">
-            {NAV_ITEMS.map((item) =>
-              item.href.startsWith("/") ? (
-                <Link key={item.href} href={item.href} className="site-nav__link">
+            {NAV_ITEMS.map((item) => {
+              const isActive = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`site-nav__link ${isActive ? "site-nav__link--active" : ""}`}
+                  aria-current={isActive ? "page" : undefined}
+                >
                   {item.label}
                 </Link>
-              ) : (
-                <a key={item.href} href={item.href} className="site-nav__link">
-                  {item.label}
-                </a>
-              )
-            )}
+              );
+            })}
           </nav>
 
           <div className="site-nav__actions">
@@ -62,27 +66,28 @@ export function LandingNav() {
       {menuOpen && (
         <div className="mobile-drawer" role="dialog" aria-label="Mobil menü">
           <div className="mobile-drawer__list">
-            {NAV_ITEMS.map((item) =>
-              item.href.startsWith("/") ? (
+            <Link
+              href="/"
+              className={`mobile-drawer__link ${pathname === "/" ? "mobile-drawer__link--active" : ""}`}
+              aria-current={pathname === "/" ? "page" : undefined}
+              onClick={() => setMenuOpen(false)}
+            >
+              Ana Sayfa
+            </Link>
+            {NAV_ITEMS.map((item) => {
+              const isActive = pathname === item.href;
+              return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="mobile-drawer__link"
+                  className={`mobile-drawer__link ${isActive ? "mobile-drawer__link--active" : ""}`}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
                   {item.label}
                 </Link>
-              ) : (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className="mobile-drawer__link"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  {item.label}
-                </a>
-              )
-            )}
+              );
+            })}
           </div>
 
           <Link

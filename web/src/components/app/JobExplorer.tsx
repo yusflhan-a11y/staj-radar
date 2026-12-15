@@ -653,20 +653,8 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
               <Link href="/" className="app-nav-pill">
                 Tanıtım
               </Link>
-              <Link
-                href="/ilanlar"
-                className={`app-nav-pill ${tab !== "applied" ? "app-nav-pill--active" : ""}`}
-              >
+              <Link href="/ilanlar" className="app-nav-pill app-nav-pill--active">
                 İlanlar
-              </Link>
-              <Link
-                href="/basvurulanlar"
-                className={`app-nav-pill ${tab === "applied" ? "app-nav-pill--active" : ""}`}
-              >
-                <span>Başvurulanlar</span>
-                {appliedEntries.length > 0 && (
-                  <span className="app-nav-badge">{appliedEntries.length}</span>
-                )}
               </Link>
             </nav>
           </div>

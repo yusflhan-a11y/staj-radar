@@ -11,7 +11,6 @@ const NAV_ITEMS = [
   { href: "#ozellikler", label: "Özellikler" },
   { href: "#bolumler", label: "Bölümler" },
   { href: "#mobil", label: "Mobil" },
-  { href: "/basvurulanlar", label: "Başvurulanlar" },
   { href: "#sss", label: "SSS" },
 ];
 

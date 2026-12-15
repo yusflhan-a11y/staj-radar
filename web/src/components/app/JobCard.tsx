@@ -134,7 +134,7 @@ export function JobCard({
             type="button"
             className={`job-card__mini-icon ${isSaved ? "job-card__mini-icon--saved" : ""}`}
             aria-label={isSaved ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
-            title={isSaved ? "Kaydedilenlerden çıkar" : "İlanı kaydet"}
+            data-tooltip={isSaved ? "Kaydedilenlerden çıkar" : "Kaydet"}
             aria-pressed={isSaved}
             onClick={() => onToggleSave(job)}
           >
@@ -148,8 +148,8 @@ export function JobCard({
               aria-label={
                 isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
               }
-              title={
-                isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
+              data-tooltip={
+                isApplied ? "Başvurulanlardan çıkar" : "Başvuruldu işaretle"
               }
               aria-pressed={isApplied}
               onClick={() => onToggleApplied(job)}

@@ -1637,6 +1637,7 @@ button, input, select {
 }
 
 .job-card__mini-icon {
+  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 10px;
@@ -1648,6 +1649,33 @@ button, input, select {
   justify-content: center;
   cursor: pointer;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), transform 120ms var(--ease);
+}
+
+.job-card__mini-icon[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 25;
+  transition: opacity 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.job-card__mini-icon[data-tooltip]:hover::after,
+.job-card__mini-icon[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
 }
 
 .job-card__mini-icon:hover {

@@ -87,7 +87,7 @@ staj_radar/
 │   │   └── processor.py
 │   └── db/             # SQLAlchemy modelleri, oturum/migrasyon ve repository katmanı
 ├── tests/              # Otomatik backend birim ve entegrasyon testleri
-├── web/                # Next.js + TypeScript tanıtım ve ilan keşif web uygulaması
+├── web/                # Next.js + TypeScript ilan keşif web uygulaması (doğrudan / üzerinde açılır)
 └── mobile/             # Expo + React Native mobil uygulama (iOS / Android / Web)
 ```
 
@@ -148,7 +148,13 @@ python3 main.py --api --host 0.0.0.0 --port 8000
 
 # Otomatik regresyon testlerini çalıştır:
 .venv/bin/pytest -v
+npm --prefix web test
+npm --prefix mobile test
 ```
+
+### Web ve Mobil İstemciler
+* **Web (`web/`):** Doğrudan `/` üzerinde açılan 2 sütunlu ilan keşif arayüzü; sol filtre paneli (`Bölüm`, `Platform`, `Şehir` + `İstanbul (Anadolu)` / `İstanbul (Avrupa)` yakaları, `Çalışma Şekli`, `İlan Türü`, `Sıralama`) ve 4 sekme (`Aktif İlanlar`, `Geçmiş`, `Kaydedilenler`, `Başvurulanlar`). Çalıştırmak için: `npm --prefix web run dev`
+* **Mobil (`mobile/`):** Expo + React Native ile `Keşfet`, `Kaydedilenler`, `Başvurulanlar` ve `Radar` sekmeleri. Çalıştırmak için: `npm --prefix mobile start`
 
 ### Tüm CLI Bayrakları (`main.py`)
 | Bayrak | Açıklama |

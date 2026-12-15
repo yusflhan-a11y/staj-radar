@@ -2,12 +2,26 @@
 
 iOS, Android ve Web için geliştirilmiş Staj Radar mobil istemcisi.
 
+## Sekmeler
+- **Keşfet:** Aktif ve Geçmiş (son 30 günde kapanan) ilanlar, bölüm hapları, arama ve filtre penceresi
+- **Kaydedilenler:** Kaydedildi / Başvuruldu / Mülakat durum takibi
+- **Başvurulanlar:** Kartlardaki onay ikonuyla işaretlenen başvuruların listesi
+- **Radar:** Canlı aktif/geçmiş sayaçları, bölüm yoğunluğu, tema seçimi ve API bağlantısı
+
 ## Kurulum ve Çalıştırma
 
 ```bash
 cd mobile
 npm install
 npx expo start
+```
+
+## Doğrulama
+
+```bash
+npm --prefix mobile run typecheck
+npm --prefix mobile run lint
+npm --prefix mobile test
 ```
 
 ## Backend API ile Bağlantı

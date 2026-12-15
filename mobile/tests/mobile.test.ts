@@ -250,3 +250,24 @@ test("ThemeContext defaults to system and app.json assets exist", () => {
     assert.ok(rel && fs.existsSync(path.join(mobileRoot, rel)), `Missing asset: ${rel}`);
   }
 });
+
+test("mobile Kariyer.net preview, Istanbul sides, and detail applied tracking sync", () => {
+  const kariyerJobs = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...createInitialFilters("active"), platform: "Kariyer.net" },
+    "active",
+    ""
+  );
+  assert.equal(kariyerJobs.length, 1);
+  assert.equal(kariyerJobs[0].id, 104);
+
+  assert.ok(SAMPLE_FILTER_OPTIONS.cities.includes("İstanbul (Anadolu)"));
+  assert.ok(SAMPLE_FILTER_OPTIONS.cities.includes("İstanbul (Avrupa)"));
+
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+  const detailSrc = fs.readFileSync(path.join(mobileRoot, "app/job/[id].tsx"), "utf8");
+  assert.ok(detailSrc.includes("appliedMap"));
+  assert.ok(detailSrc.includes("toggleApplied"));
+});

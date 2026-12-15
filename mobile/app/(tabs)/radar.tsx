@@ -102,7 +102,7 @@ export default function RadarScreen() {
             </Text>
           </View>
           <View style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.line }]}>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>30 Gün Kapanan</Text>
+            <Text style={[styles.statLabel, { color: colors.muted }]}>Geçmiş</Text>
             <Text style={[styles.statValue, { color: colors.ink }]}>
               {health ? health.expired_jobs : "-"}
             </Text>

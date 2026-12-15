@@ -49,6 +49,7 @@ export function JobCard({
   );
   const remaining = job.is_active ? daysRemaining(job.application_deadline) : null;
   const isUrgent = remaining !== null && remaining >= 0 && remaining <= 3;
+  const effectiveStatus = savedStatus ?? (isApplied ? "applied" : undefined);
   const departmentLabel = job.department_category
     ? selectedDepartment && job.department_category !== selectedDepartment
       ? job.department_category === "Genel / Çok Disiplinli"
@@ -138,10 +139,10 @@ export function JobCard({
             <Text style={[styles.badgeText, { color: colors.accent }]}>{departmentLabel}</Text>
           </View>
         )}
-        {savedStatus && (
+        {effectiveStatus && (
           <View style={[styles.badge, { backgroundColor: colors.successBg }]}>
             <Text style={[styles.badgeText, { color: colors.successInk }]}>
-              {STATUS_LABELS[savedStatus]}
+              {STATUS_LABELS[effectiveStatus]}
             </Text>
           </View>
         )}

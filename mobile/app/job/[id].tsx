@@ -33,7 +33,7 @@ export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
   const { apiUrl, previewMode } = useAppConfig();
-  const { savedMap, toggleSave, setStatus } = useBookmarks();
+  const { savedMap, appliedMap, toggleSave, toggleApplied, setStatus } = useBookmarks();
 
   const [job, setJob] = useState<JobDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,6 +87,8 @@ export default function JobDetailScreen() {
   }
 
   const savedEntry = savedMap[job.id];
+  const appliedEntry = appliedMap[job.id];
+  const activeStatus = savedEntry?.status ?? appliedEntry?.status;
   const platforms = getJobPlatforms(job);
   const validAltSources = (job.alternate_sources ?? []).filter(
     (alt) => alt.platform && isSafeHttpUrl(alt.url)
@@ -151,7 +153,7 @@ export default function JobDetailScreen() {
           <Text style={[styles.boxTitle, { color: colors.muted }]}>Başvuru Takibi</Text>
           <View style={styles.statusRow}>
             {STATUS_ITEMS.map((item) => {
-              const active = savedEntry?.status === item.value;
+              const active = activeStatus === item.value;
               return (
                 <Pressable
                   key={item.value}
@@ -237,6 +239,7 @@ export default function JobDetailScreen() {
       >
         <Pressable
           onPress={() => toggleSave(job)}
+          accessibilityLabel={savedEntry ? "Kaydı kaldır" : "İlanı kaydet"}
           style={[
             styles.saveBtn,
             {
@@ -253,6 +256,26 @@ export default function JobDetailScreen() {
           <Text style={{ color: savedEntry ? colors.accent : colors.ink, fontWeight: "600" }}>
             {savedEntry ? "Kayıtlı" : "Kaydet"}
           </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => toggleApplied(job)}
+          accessibilityLabel={
+            appliedEntry ? "Başvurulanlardan çıkar" : "Başvuruldu olarak işaretle"
+          }
+          style={[
+            styles.appliedBtn,
+            {
+              backgroundColor: appliedEntry ? colors.successBg : colors.surfaceAlt,
+              borderColor: appliedEntry ? colors.successInk : colors.line,
+            },
+          ]}
+        >
+          <Ionicons
+            name={appliedEntry ? "checkmark-circle" : "checkmark-circle-outline"}
+            size={20}
+            color={appliedEntry ? colors.successInk : colors.ink}
+          />
         </Pressable>
 
         <Pressable
@@ -359,12 +382,20 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     height: 48,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  appliedBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   applyBtn: {
     flex: 1,

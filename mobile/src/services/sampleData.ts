@@ -7,6 +7,8 @@ import type {
 
 export const CITIES = [
   "İstanbul",
+  "İstanbul (Anadolu)",
+  "İstanbul (Avrupa)",
   "Ankara",
   "İzmir",
   "Kocaeli",
@@ -114,7 +116,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     title: "DigiConnect Online Gelişim Programı 2027",
     company_name: "Norm Holding",
     company_logo_url: null,
-    job_url: "https://www.youthall.com",
+    job_url: "https://www.kariyer.net",
     location: "Tüm Türkiye",
     work_model: "Uzaktan",
     job_type: "Gönüllü",
@@ -125,7 +127,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     application_deadline: "16.12.2026",
     department_category: "Endüstri & Operasyon",
     source_department: "Üretim & Operasyon",
-    source_platform: "Youthall",
+    source_platform: "Kariyer.net",
     alternate_sources: [],
     is_active: true,
     expired_at: null,
@@ -175,7 +177,15 @@ export const SAMPLE_CATEGORIES: CategoriesResponse = {
 
 export const SAMPLE_FILTER_OPTIONS: FilterOptionsResponse = {
   platforms: [
-    { name: "Youthall", count: SAMPLE_JOBS.filter((j) => j.is_active).length },
+    {
+      name: "Youthall",
+      count: SAMPLE_JOBS.filter(
+        (j) =>
+          j.is_active &&
+          (j.source_platform === "Youthall" ||
+            (j.alternate_sources ?? []).some((a) => a.platform === "Youthall"))
+      ).length,
+    },
     {
       name: "Toptalent",
       count: SAMPLE_JOBS.filter(

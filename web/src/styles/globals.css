@@ -1245,7 +1245,9 @@ html[data-theme="dark"] .badge--new {
 }
 
 .auth-modal {
-  width: min(440px, 100%);
+  width: min(520px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
@@ -1288,6 +1290,19 @@ html[data-theme="dark"] .badge--new {
 .auth-modal__helper {
   font-size: 13.5px;
   line-height: 1.5;
+}
+
+.auth-modal__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+
+.auth-modal__field-hint {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .auth-modal__error {
@@ -1362,6 +1377,40 @@ html[data-theme="dark"] .badge--new {
   white-space: nowrap;
 }
 
+.auth-modal__details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+}
+
+.auth-modal__detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.auth-modal__detail-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.auth-modal__detail-value {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 .auth-modal__sync-row {
   display: flex;
   align-items: center;
@@ -1413,5 +1462,12 @@ html[data-theme="dark"] .badge--new {
   }
   .account-btn__label {
     font-size: 12.5px;
+  }
+  .auth-modal {
+    padding: 20px;
+  }
+  .auth-modal__grid,
+  .auth-modal__details {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -2,18 +2,21 @@ from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from src.api import create_app
 from src.auth import (
+    GRADE_LEVEL_OPTIONS,
     generate_session_token,
     hash_password,
     hash_session_token,
     is_valid_email,
     merge_user_sync_state,
+    normalize_and_validate_phone,
     normalize_email,
     validate_password,
+    validate_required_text,
     verify_password,
 )
 from src.db import JobRepository, create_db_engine, init_db
@@ -35,10 +38,18 @@ def auth_env():
         engine.dispose()
 
 
-def _register(client: TestClient, email: str, password: str, display_name=None):
-    body = {"email": email, "password": password}
-    if display_name is not None:
-        body["display_name"] = display_name
+_DEFAULT_PROFILE = {
+    "display_name": "Test Öğrenci",
+    "phone": "0555 123 45 67",
+    "university": "İstanbul Teknik Üniversitesi",
+    "department": "Bilgisayar Mühendisliği",
+    "grade_level": "3. Sınıf",
+    "city": "İstanbul",
+}
+
+
+def _register(client: TestClient, email: str, password: str, **overrides):
+    body = {**_DEFAULT_PROFILE, "email": email, "password": password, **overrides}
     return client.post("/auth/register", json=body)
 
 
@@ -84,6 +95,42 @@ def test_email_password_and_token_helpers() -> None:
     assert digest == hash_session_token(raw)
     assert digest != raw
     assert len(digest) == 64
+
+
+def test_phone_and_required_text_helpers() -> None:
+    assert GRADE_LEVEL_OPTIONS == (
+        "Hazırlık",
+        "1. Sınıf",
+        "2. Sınıf",
+        "3. Sınıf",
+        "4. Sınıf",
+        "Yüksek Lisans / Doktora",
+        "Yeni Mezun",
+    )
+
+    for raw in (
+        "0555 123 45 67",
+        "+90 (555) 123-45-67",
+        "905551234567",
+        "5551234567",
+        "0555.123.45.67",
+    ):
+        normalized, err = normalize_and_validate_phone(raw)
+        assert err is None
+        assert normalized == "+905551234567"
+
+    for invalid in ("", "   ", "0212 123 45 67", "555123", "0555abc4567", "904551234567"):
+        normalized, err = normalize_and_validate_phone(invalid)
+        assert normalized is None
+        assert err == "Geçerli bir cep telefonu numarası girin (ör. 05XX XXX XX XX)."
+
+    cleaned, err = validate_required_text("  İstanbul   Teknik  ", "Üniversite")
+    assert err is None
+    assert cleaned == "İstanbul Teknik"
+
+    assert validate_required_text("   ", "Üniversite")[0] is None
+    assert validate_required_text("A", "Üniversite", min_len=2)[0] is None
+    assert validate_required_text("X" * 151, "Üniversite", max_len=150)[0] is None
 
 
 def test_merge_user_sync_state_unit() -> None:
@@ -163,10 +210,36 @@ def test_tables_created_and_register_validation(auth_env) -> None:
     tables = set(inspect(engine).get_table_names())
     assert {"users", "user_sessions", "user_state"}.issubset(tables)
 
+    user_cols = {col["name"] for col in inspect(engine).get_columns("users")}
+    assert {"phone", "university", "department", "grade_level", "city"}.issubset(user_cols)
+
     # Geçersiz e-posta -> 400
     r_bad_email = _register(client, "not-an-email", "secret123")
     assert r_bad_email.status_code == 400
     assert r_bad_email.json()["detail"] == "Geçerli bir e-posta adresi girin."
+
+    # Geçersiz telefon -> 400
+    r_bad_phone = _register(client, "ok@example.com", "secret123", phone="0212 123 45 67")
+    assert r_bad_phone.status_code == 400
+    assert r_bad_phone.json()["detail"] == "Geçerli bir cep telefonu numarası girin (ör. 05XX XXX XX XX)."
+
+    # Geçersiz sınıf düzeyi -> 400
+    r_bad_grade = _register(client, "ok@example.com", "secret123", grade_level="5. Sınıf")
+    assert r_bad_grade.status_code == 400
+    assert r_bad_grade.json()["detail"] == "Geçerli bir sınıf düzeyi seçin."
+
+    # Boş zorunlu alanlar -> 400 (Türkçe detail)
+    for field in ("display_name", "phone", "university", "department", "grade_level", "city"):
+        r_empty = _register(client, "ok@example.com", "secret123", **{field: "   "})
+        assert r_empty.status_code == 400, f"{field} için 400 bekleniyordu"
+        assert r_empty.json()["detail"]
+
+    # Eksik JSON anahtarı -> 422
+    for field in ("display_name", "email", "phone", "university", "department", "grade_level", "city", "password"):
+        payload = {**_DEFAULT_PROFILE, "email": "ok@example.com", "password": "secret123"}
+        payload.pop(field)
+        r_missing = client.post("/auth/register", json=payload)
+        assert r_missing.status_code == 422, f"{field} eksik olduğunda 422 bekleniyordu"
 
     # Kısa şifre -> 400
     r_short = _register(client, "ok@example.com", "12345")
@@ -176,13 +249,28 @@ def test_tables_created_and_register_validation(auth_env) -> None:
     r_long = _register(client, "ok@example.com", "x" * 129)
     assert r_long.status_code == 400
 
-    # Başarılı kayıt -> 201
-    r_ok = _register(client, "  Yusuf@Example.COM ", "secret123", display_name="  Yusuf  ")
+    # Başarılı kayıt -> 201 ve tam profil yanıtı
+    r_ok = _register(
+        client,
+        "  Yusuf@Example.COM ",
+        "secret123",
+        display_name="  Yusuf  Kaya ",
+        phone="+90 (555) 123-45-67",
+        university="  Orta Doğu   Teknik Üniversitesi ",
+        department="  Yazılım   Mühendisliği ",
+        grade_level="4. Sınıf",
+        city="  Ankara ",
+    )
     assert r_ok.status_code == 201
     data = r_ok.json()
     assert data["token"]
     assert data["user"]["email"] == "yusuf@example.com"
-    assert data["user"]["display_name"] == "Yusuf"
+    assert data["user"]["display_name"] == "Yusuf Kaya"
+    assert data["user"]["phone"] == "+905551234567"
+    assert data["user"]["university"] == "Orta Doğu Teknik Üniversitesi"
+    assert data["user"]["department"] == "Yazılım Mühendisliği"
+    assert data["user"]["grade_level"] == "4. Sınıf"
+    assert data["user"]["city"] == "Ankara"
     assert isinstance(data["user"]["id"], int)
     assert data["user"]["created_at"]
     assert "password_hash" not in data["user"]
@@ -193,11 +281,72 @@ def test_tables_created_and_register_validation(auth_env) -> None:
     assert r_dup.json()["detail"] == "Bu e-posta adresiyle zaten bir hesap var."
 
 
+def test_legacy_users_table_auto_migrates() -> None:
+    engine = create_db_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        email VARCHAR(255) NOT NULL UNIQUE,
+                        display_name VARCHAR(120),
+                        password_hash VARCHAR(255) NOT NULL,
+                        created_at DATETIME NOT NULL,
+                        updated_at DATETIME NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO users (email, display_name, password_hash, created_at, updated_at)
+                    VALUES ('legacy@example.com', 'Eski Kullanıcı', 'hash', '2026-01-01 00:00:00', '2026-01-01 00:00:00')
+                    """
+                )
+            )
+        init_db(engine)
+        cols = {col["name"] for col in inspect(engine).get_columns("users")}
+        assert {"phone", "university", "department", "grade_level", "city"}.issubset(cols)
+        session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        repo = JobRepository(session_factory)
+        legacy = repo.get_user_by_email("legacy@example.com")
+        assert legacy is not None
+        assert legacy.phone is None
+        assert legacy.university is None
+        assert legacy.department is None
+        assert legacy.grade_level is None
+        assert legacy.city is None
+    finally:
+        engine.dispose()
+
+
 def test_login_me_logout_and_expired_session(auth_env) -> None:
     client, repo, _engine = auth_env
-    reg = _register(client, "student@uni.edu.tr", "passw0rd", display_name="Öğrenci")
+    reg = _register(
+        client,
+        "student@uni.edu.tr",
+        "passw0rd",
+        display_name="Öğrenci",
+        phone="5551234567",
+        university="Boğaziçi Üniversitesi",
+        department="Bilgisayar Mühendisliği",
+        grade_level="3. Sınıf",
+        city="İstanbul",
+    )
     assert reg.status_code == 201
     token_device_1 = reg.json()["token"]
+    expected_profile = {
+        "email": "student@uni.edu.tr",
+        "display_name": "Öğrenci",
+        "phone": "+905551234567",
+        "university": "Boğaziçi Üniversitesi",
+        "department": "Bilgisayar Mühendisliği",
+        "grade_level": "3. Sınıf",
+        "city": "İstanbul",
+    }
 
     # Yanlış şifre -> 401
     bad_pw = client.post(
@@ -213,18 +362,21 @@ def test_login_me_logout_and_expired_session(auth_env) -> None:
     assert bad_user.status_code == 401
     assert bad_user.json()["detail"] == "E-posta veya şifre hatalı."
 
-    # Başarılı giriş (2. cihaz)
+    # Başarılı giriş (2. cihaz) — tam profil dönmeli
     login = client.post(
         "/auth/login", json={"email": " STUDENT@uni.edu.tr ", "password": "passw0rd"}
     )
     assert login.status_code == 200
     token_device_2 = login.json()["token"]
     assert token_device_2 != token_device_1
+    for key, val in expected_profile.items():
+        assert login.json()["user"][key] == val
 
-    # /auth/me geçerli, eksik, bozuk ve geçersiz token testleri
+    # /auth/me geçerli, eksik, bozuk ve geçersiz token testleri — tam profil dönmeli
     me = client.get("/auth/me", headers=_auth_header(token_device_1))
     assert me.status_code == 200
-    assert me.json()["email"] == "student@uni.edu.tr"
+    for key, val in expected_profile.items():
+        assert me.json()[key] == val
 
     assert client.get("/auth/me").status_code == 401
     assert client.get("/auth/me", headers={"Authorization": "Basic abc"}).status_code == 401

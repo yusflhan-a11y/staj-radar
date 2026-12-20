@@ -22,7 +22,14 @@ _MIGRATION_COLUMNS = {
         "dedup_key": "VARCHAR(512)",
         "alternate_urls": "TEXT",
         "candidate_level": "VARCHAR(100)",
-    }
+    },
+    "users": {
+        "phone": "VARCHAR(32)",
+        "university": "VARCHAR(150)",
+        "department": "VARCHAR(150)",
+        "grade_level": "VARCHAR(64)",
+        "city": "VARCHAR(80)",
+    },
 }
 
 

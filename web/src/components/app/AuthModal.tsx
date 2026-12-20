@@ -2,7 +2,14 @@
 
 import { AlertCircle, CheckCircle2, LogOut, RefreshCw, User, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
-import { loginAccount, registerAccount, type AuthResponse, type AuthUser } from "@/lib/auth";
+import {
+  GRADE_LEVEL_OPTIONS,
+  isValidTurkishPhone,
+  loginAccount,
+  registerAccount,
+  type AuthResponse,
+  type AuthUser,
+} from "@/lib/auth";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "error";
 
@@ -47,11 +54,26 @@ export function AuthModal({
 }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>("login");
   const [displayName, setDisplayName] = useState<string>("");
+  const [phone, setPhone] = useState<string>("");
   const [email, setEmail] = useState<string>("");
+  const [university, setUniversity] = useState<string>("");
+  const [department, setDepartment] = useState<string>("");
+  const [gradeLevel, setGradeLevel] = useState<string>("");
+  const [city, setCity] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const resetRegisterDrafts = () => {
+    setDisplayName("");
+    setPhone("");
+    setUniversity("");
+    setDepartment("");
+    setGradeLevel("");
+    setCity("");
+    setPassword("");
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -67,7 +89,7 @@ export function AuthModal({
   useEffect(() => {
     if (!open) {
       setError(null);
-      setPassword("");
+      resetRegisterDrafts();
     }
   }, [open]);
 
@@ -84,6 +106,76 @@ export function AuthModal({
     setError(null);
 
     const trimmedEmail = email.trim();
+
+    if (mode === "register") {
+      const trimmedDisplayName = displayName.trim();
+      const trimmedPhone = phone.trim();
+      const trimmedUniversity = university.trim();
+      const trimmedDepartment = department.trim();
+      const trimmedGradeLevel = gradeLevel.trim();
+      const trimmedCity = city.trim();
+
+      if (!trimmedDisplayName) {
+        setError("Lütfen ad ve soyadınızı girin.");
+        return;
+      }
+      if (!trimmedPhone || !isValidTurkishPhone(trimmedPhone)) {
+        setError("Lütfen geçerli bir Türkiye cep telefonu numarası girin (ör. 05XX XXX XX XX).");
+        return;
+      }
+      if (!trimmedEmail) {
+        setError("Lütfen e-posta adresinizi girin.");
+        return;
+      }
+      if (!trimmedUniversity) {
+        setError("Lütfen üniversitenizi girin.");
+        return;
+      }
+      if (!trimmedDepartment) {
+        setError("Lütfen bölümünüzü girin.");
+        return;
+      }
+      if (!trimmedGradeLevel) {
+        setError("Lütfen sınıf veya durumunuzu seçin.");
+        return;
+      }
+      if (!trimmedCity) {
+        setError("Lütfen şehrinizi girin.");
+        return;
+      }
+      if (password.length < 6) {
+        setError("Şifre en az 6 karakter olmalıdır.");
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        const auth = await registerAccount({
+          display_name: trimmedDisplayName,
+          email: trimmedEmail,
+          phone: trimmedPhone,
+          university: trimmedUniversity,
+          department: trimmedDepartment,
+          grade_level: trimmedGradeLevel,
+          city: trimmedCity,
+          password,
+        });
+        await onAuthSuccess(auth);
+        resetRegisterDrafts();
+        setEmail("");
+        onClose();
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "İşlem sırasında bir hata oluştu. Lütfen tekrar deneyin."
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!trimmedEmail) {
       setError("Lütfen e-posta adresinizi girin.");
       return;
@@ -95,20 +187,13 @@ export function AuthModal({
 
     setSubmitting(true);
     try {
-      const auth =
-        mode === "register"
-          ? await registerAccount({
-              email: trimmedEmail,
-              password,
-              display_name: displayName.trim() || undefined,
-            })
-          : await loginAccount({
-              email: trimmedEmail,
-              password,
-            });
+      const auth = await loginAccount({
+        email: trimmedEmail,
+        password,
+      });
       await onAuthSuccess(auth);
-      setPassword("");
-      setDisplayName("");
+      resetRegisterDrafts();
+      setEmail("");
       onClose();
     } catch (err) {
       setError(
@@ -173,6 +258,45 @@ export function AuthModal({
                 <p className="auth-modal__email muted">{user.email}</p>
               </div>
             </div>
+
+            {(user.phone ||
+              user.university ||
+              user.department ||
+              user.grade_level ||
+              user.city) && (
+              <dl className="auth-modal__details">
+                {user.phone && (
+                  <div className="auth-modal__detail-item">
+                    <dt className="auth-modal__detail-label">Telefon</dt>
+                    <dd className="auth-modal__detail-value mono">{user.phone}</dd>
+                  </div>
+                )}
+                {user.university && (
+                  <div className="auth-modal__detail-item">
+                    <dt className="auth-modal__detail-label">Üniversite</dt>
+                    <dd className="auth-modal__detail-value">{user.university}</dd>
+                  </div>
+                )}
+                {user.department && (
+                  <div className="auth-modal__detail-item">
+                    <dt className="auth-modal__detail-label">Bölüm</dt>
+                    <dd className="auth-modal__detail-value">{user.department}</dd>
+                  </div>
+                )}
+                {user.grade_level && (
+                  <div className="auth-modal__detail-item">
+                    <dt className="auth-modal__detail-label">Sınıf / Durum</dt>
+                    <dd className="auth-modal__detail-value">{user.grade_level}</dd>
+                  </div>
+                )}
+                {user.city && (
+                  <div className="auth-modal__detail-item">
+                    <dt className="auth-modal__detail-label">Şehir</dt>
+                    <dd className="auth-modal__detail-value">{user.city}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
 
             <div
               className={`auth-modal__sync-row ${
@@ -269,55 +393,179 @@ export function AuthModal({
               Kaydettiğin ilanlar, başvuruların, notların ve filtrelerin tüm cihazlarında eşitlenir.
             </p>
 
-            {mode === "register" && (
-              <div className="filter-field">
-                <label htmlFor="auth-display-name" className="filter-label">
-                  Ad Soyad <span className="muted">(isteğe bağlı)</span>
-                </label>
-                <input
-                  id="auth-display-name"
-                  type="text"
-                  className="input-control"
-                  autoComplete="name"
-                  placeholder="Ör. Deniz Yılmaz"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                />
+            {mode === "register" ? (
+              <div className="auth-modal__grid">
+                <div className="filter-field">
+                  <label htmlFor="auth-display-name" className="filter-label">
+                    Ad Soyad
+                  </label>
+                  <input
+                    id="auth-display-name"
+                    type="text"
+                    required
+                    className="input-control"
+                    autoComplete="name"
+                    placeholder="Ör. Deniz Yılmaz"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-phone" className="filter-label">
+                    Telefon Numarası
+                  </label>
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    required
+                    className="input-control"
+                    autoComplete="tel"
+                    placeholder="05XX XXX XX XX"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                  <span className="auth-modal__field-hint">
+                    İleride SMS bildirimleri için kullanılacaktır.
+                  </span>
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-email" className="filter-label">
+                    E-posta
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    className="input-control"
+                    autoComplete="email"
+                    placeholder="ornek@universite.edu.tr"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-university" className="filter-label">
+                    Üniversite
+                  </label>
+                  <input
+                    id="auth-university"
+                    type="text"
+                    required
+                    className="input-control"
+                    autoComplete="organization"
+                    placeholder="Ör. İstanbul Teknik Üniversitesi"
+                    value={university}
+                    onChange={(e) => setUniversity(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-department" className="filter-label">
+                    Bölüm
+                  </label>
+                  <input
+                    id="auth-department"
+                    type="text"
+                    required
+                    className="input-control"
+                    placeholder="Ör. Bilgisayar Mühendisliği"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-grade-level" className="filter-label">
+                    Sınıf / Durum
+                  </label>
+                  <select
+                    id="auth-grade-level"
+                    required
+                    className="input-control"
+                    value={gradeLevel}
+                    onChange={(e) => setGradeLevel(e.target.value)}
+                  >
+                    <option value="">Seçiniz...</option>
+                    {GRADE_LEVEL_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-city" className="filter-label">
+                    Şehir
+                  </label>
+                  <input
+                    id="auth-city"
+                    type="text"
+                    required
+                    className="input-control"
+                    autoComplete="address-level1"
+                    placeholder="Ör. İstanbul"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-password" className="filter-label">
+                    Şifre
+                  </label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    className="input-control"
+                    autoComplete="new-password"
+                    placeholder="En az 6 karakter"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
               </div>
+            ) : (
+              <>
+                <div className="filter-field">
+                  <label htmlFor="auth-email" className="filter-label">
+                    E-posta
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    className="input-control"
+                    autoComplete="email"
+                    placeholder="ornek@universite.edu.tr"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-field">
+                  <label htmlFor="auth-password" className="filter-label">
+                    Şifre
+                  </label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    className="input-control"
+                    autoComplete="current-password"
+                    placeholder="En az 6 karakter"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+              </>
             )}
-
-            <div className="filter-field">
-              <label htmlFor="auth-email" className="filter-label">
-                E-posta
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                className="input-control"
-                autoComplete="email"
-                placeholder="ornek@universite.edu.tr"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="filter-field">
-              <label htmlFor="auth-password" className="filter-label">
-                Şifre
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                minLength={6}
-                className="input-control"
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                placeholder="En az 6 karakter"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
 
             {error && (
               <div className="auth-modal__error" role="alert">

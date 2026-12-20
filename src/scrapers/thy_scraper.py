@@ -751,9 +751,41 @@ class ThyScraper(BaseScraper):
         return None
 
     @staticmethod
-    def _is_spa_shell_text(text: str) -> bool:
-        """Metnin boş bir JS SPA kabuğuna ait olup olmadığını kontrol eder."""
+    def _is_footer_boilerplate(text: str) -> bool:
+        """SPA altbilgi / telif / çerez uyarısı metinlerini tespit eder."""
         if not text:
+            return True
+        lowered = _tr_lower(text)
+        footer_markers = (
+            "turkish technology ©",
+            "tüm hakları saklıdır",
+            "all rights reserved",
+            "aydınlatma metni",
+            "privacy notice",
+            "cookie policy",
+            "çerez politikası",
+        )
+        return any(marker in lowered for marker in footer_markers)
+
+    @staticmethod
+    def _build_clean_fallback_summary(base_job: RawJobListing) -> str:
+        """Detay sayfası boş SPA kabuğu olduğunda temiz Türkçe özet üretir."""
+        parts = [f"{base_job.company_name} — {base_job.title}"]
+        meta: List[str] = []
+        if base_job.source_department:
+            meta.append(base_job.source_department)
+        if base_job.location:
+            meta.append(base_job.location)
+        if meta:
+            parts.append(f"({', '.join(meta)})")
+        return " ".join(parts) + "."
+
+    @staticmethod
+    def _is_spa_shell_text(text: str) -> bool:
+        """Metnin boş bir JS SPA kabuğuna veya yalnızca altbilgiye ait olup olmadığını kontrol eder."""
+        if not text:
+            return True
+        if ThyScraper._is_footer_boilerplate(text) and len(text) < 260:
             return True
         lowered = _tr_lower(text)
         if any(marker in lowered for marker in _SPA_SHELL_MARKERS):
@@ -833,15 +865,15 @@ class ThyScraper(BaseScraper):
                 if detected:
                     work_model = detected
 
-        # Script/style temizlenmiş görünür metinden ek zenginleştirme (SPA shell değilse)
+        # Script/style/footer temizlenmiş görünür metinden ek zenginleştirme (SPA shell değilse)
         visible_soup = BeautifulSoup(detail_html, "html.parser")
-        for tag in visible_soup(["script", "style", "noscript", "svg"]):
+        for tag in visible_soup(["script", "style", "noscript", "svg", "footer"]):
             tag.decompose()
         body_root = visible_soup.find("main") or visible_soup.find("article") or visible_soup.body or visible_soup
         body_lines = [
             " ".join(line.split())
             for line in body_root.get_text("\n").splitlines()
-            if line.strip()
+            if line.strip() and not self._is_footer_boilerplate(line)
         ]
         body_text = "\n".join(body_lines).strip()
 
@@ -875,7 +907,11 @@ class ThyScraper(BaseScraper):
             if detected_wm in ("Uzaktan", "Hibrit"):
                 work_model = detected_wm
 
-        short_summary = self._make_short_summary(full_description) if full_description else base_job.short_summary
+        short_summary = (
+            self._make_short_summary(full_description)
+            if full_description
+            else (base_job.short_summary or self._build_clean_fallback_summary(base_job))
+        )
 
         try:
             return RawJobListing(

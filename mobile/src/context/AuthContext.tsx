@@ -16,6 +16,7 @@ import {
   loginAccount,
   logoutAccount,
   registerAccount,
+  type RegisterParams,
 } from "@/services/auth";
 
 export const AUTH_TOKEN_STORAGE_KEY = "staj-radar-auth-token";
@@ -36,7 +37,7 @@ interface AuthContextValue {
   error: string | null;
   clearError: () => void;
   login: (email: string, password: string) => Promise<boolean>;
-  register: (email: string, password: string, displayName?: string) => Promise<boolean>;
+  register: (params: RegisterParams) => Promise<boolean>;
   logout: () => Promise<void>;
   setSyncState: (patch: SyncStatePatch) => void;
 }
@@ -134,30 +135,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const register = useCallback(
-    async (email: string, password: string, displayName?: string): Promise<boolean> => {
-      setError(null);
-      setLoading(true);
-      try {
-        const resp = await registerAccount(apiUrlRef.current, {
-          email,
-          password,
-          display_name: displayName,
-        });
-        await AsyncStorage.setItem(AUTH_TOKEN_STORAGE_KEY, resp.token).catch(() => {});
-        setToken(resp.token);
-        setUser(resp.user);
-        setLastSyncedAt(null);
-        return true;
-      } catch (err) {
-        setError(formatAuthError(err, "Hesap oluşturulamadı. Lütfen tekrar deneyin."));
-        return false;
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  const register = useCallback(async (params: RegisterParams): Promise<boolean> => {
+    setError(null);
+    setLoading(true);
+    try {
+      const resp = await registerAccount(apiUrlRef.current, params);
+      await AsyncStorage.setItem(AUTH_TOKEN_STORAGE_KEY, resp.token).catch(() => {});
+      setToken(resp.token);
+      setUser(resp.user);
+      setLastSyncedAt(null);
+      return true;
+    } catch (err) {
+      setError(formatAuthError(err, "Hesap oluşturulamadı. Lütfen tekrar deneyin."));
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     const activeToken = tokenRef.current;

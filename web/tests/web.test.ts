@@ -6,8 +6,10 @@ import test from "node:test";
 import { fetchFilters, fetchJobs, safeHttpUrl } from "../src/lib/api";
 import {
   AuthApiError,
+  GRADE_LEVEL_OPTIONS,
   fetchCurrentUser,
   fetchSyncedState,
+  isValidTurkishPhone,
   loginAccount,
   logoutAccount,
   mergeSyncedState,
@@ -499,6 +501,34 @@ test("filterAndSortJobs filters by candidateLevel cleanly", () => {
   assert.equal(filterAndSortJobs(sample, { candidateLevel: "" }).length, 4);
 });
 
+test("GRADE_LEVEL_OPTIONS and isValidTurkishPhone validate Turkish mobile formats", () => {
+  assert.deepEqual(GRADE_LEVEL_OPTIONS, [
+    "Hazırlık",
+    "1. Sınıf",
+    "2. Sınıf",
+    "3. Sınıf",
+    "4. Sınıf",
+    "Yüksek Lisans / Doktora",
+    "Yeni Mezun",
+  ]);
+
+  assert.equal(isValidTurkishPhone("0532 123 45 67"), true);
+  assert.equal(isValidTurkishPhone("+90 532 123 45 67"), true);
+  assert.equal(isValidTurkishPhone("+90 (532) 123-45-67"), true);
+  assert.equal(isValidTurkishPhone("905321234567"), true);
+  assert.equal(isValidTurkishPhone("5321234567"), true);
+  assert.equal(isValidTurkishPhone("532.123.45.67"), true);
+
+  assert.equal(isValidTurkishPhone(""), false);
+  assert.equal(isValidTurkishPhone("   "), false);
+  assert.equal(isValidTurkishPhone("0212 123 45 67"), false);
+  assert.equal(isValidTurkishPhone("0532 123 45"), false);
+  assert.equal(isValidTurkishPhone("0532 123 45 67 89"), false);
+  assert.equal(isValidTurkishPhone("+44 532 123 45 67"), false);
+  assert.equal(isValidTurkishPhone("0532 abc 45 67"), false);
+  assert.equal(isValidTurkishPhone("++905321234567"), false);
+});
+
 test("registerAccount and loginAccount send JSON payloads and parse AuthResponse", async () => {
   const originalFetch = globalThis.fetch;
   const captured: Array<{ url: string; method: string; body: string; headers: Headers }> = [];
@@ -508,6 +538,11 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
       id: 7,
       email: "deniz@itu.edu.tr",
       display_name: "Deniz Yılmaz",
+      phone: "0532 123 45 67",
+      university: "İstanbul Teknik Üniversitesi",
+      department: "Bilgisayar Mühendisliği",
+      grade_level: "3. Sınıf",
+      city: "İstanbul",
       created_at: "2026-12-20T12:00:00Z",
     },
   };
@@ -528,34 +563,48 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
 
   try {
     const reg = await registerAccount(
-      { email: "  deniz@itu.edu.tr  ", password: "secretpassword", display_name: "  Deniz Yılmaz  " },
+      {
+        display_name: "  Deniz Yılmaz  ",
+        email: "  deniz@itu.edu.tr  ",
+        phone: "  0532 123 45 67  ",
+        university: "  İstanbul Teknik Üniversitesi  ",
+        department: "  Bilgisayar Mühendisliği  ",
+        grade_level: "  3. Sınıf  ",
+        city: "  İstanbul  ",
+        password: "secretpassword",
+      },
       "http://127.0.0.1:8000/"
     );
     assert.equal(reg.token, "tok-123");
     assert.equal(reg.user.email, "deniz@itu.edu.tr");
+    assert.equal(reg.user.display_name, "Deniz Yılmaz");
+    assert.equal(reg.user.phone, "0532 123 45 67");
+    assert.equal(reg.user.university, "İstanbul Teknik Üniversitesi");
+    assert.equal(reg.user.department, "Bilgisayar Mühendisliği");
+    assert.equal(reg.user.grade_level, "3. Sınıf");
+    assert.equal(reg.user.city, "İstanbul");
     assert.equal(captured[0].url, "http://127.0.0.1:8000/auth/register");
     assert.equal(captured[0].method, "POST");
     assert.equal(captured[0].headers.get("content-type"), "application/json");
     assert.deepEqual(JSON.parse(captured[0].body), {
-      email: "deniz@itu.edu.tr",
-      password: "secretpassword",
       display_name: "Deniz Yılmaz",
+      email: "deniz@itu.edu.tr",
+      phone: "0532 123 45 67",
+      university: "İstanbul Teknik Üniversitesi",
+      department: "Bilgisayar Mühendisliği",
+      grade_level: "3. Sınıf",
+      city: "İstanbul",
+      password: "secretpassword",
     });
-
-    await registerAccount(
-      { email: "bos@itu.edu.tr", password: "secretpassword", display_name: "   " },
-      "http://127.0.0.1:8000"
-    );
-    assert.equal("display_name" in JSON.parse(captured[1].body), false);
 
     const loggedIn = await loginAccount(
       { email: "deniz@itu.edu.tr", password: "secretpassword" },
       "http://127.0.0.1:8000"
     );
     assert.equal(loggedIn.token, "tok-123");
-    assert.equal(captured[2].url, "http://127.0.0.1:8000/auth/login");
-    assert.equal(captured[2].method, "POST");
-    assert.deepEqual(JSON.parse(captured[2].body), {
+    assert.equal(captured[1].url, "http://127.0.0.1:8000/auth/login");
+    assert.equal(captured[1].method, "POST");
+    assert.deepEqual(JSON.parse(captured[1].body), {
       email: "deniz@itu.edu.tr",
       password: "secretpassword",
     });

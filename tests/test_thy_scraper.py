@@ -258,6 +258,33 @@ class TestThyScraper(unittest.TestCase):
         self.assertNotIn("Asya", new_grad.location)
         self.assertEqual(str(new_grad.company_logo_url), "https://careers.turkishairlines.com/logo.png")
 
+    def test_spa_footer_boilerplate_is_ignored_and_fallback_summary_built(self):
+        footer_only_html = """
+        <html><body>
+          <main>
+            <p>Turkish Technology © 2026 Tüm hakları saklıdır. Aydınlatma Metni Çerez Politikası</p>
+          </main>
+        </body></html>
+        """
+        scraper = ThyScraper(max_pages=1, only_internships=False, fetch_details=True, request_delay=0)
+
+        def fake_fetch(url: str):
+            if url == "https://careers.turkishairlines.com/acik-pozisyonlar":
+                return THY_LISTING_HTML
+            if url.endswith("take-off-101-yaz-donemi"):
+                return footer_only_html
+            return None
+
+        with patch.object(scraper, "fetch_page", side_effect=fake_fetch):
+            results = scraper.scrape()
+
+        by_url = {str(job.job_url): job for job in results}
+        takeoff = by_url["https://takeoff.turkishairlines.com/jobpostings/take-off-101-yaz-donemi"]
+        self.assertNotIn("Turkish Technology", takeoff.short_summary or "")
+        self.assertIn("Türk Hava Yolları", takeoff.short_summary or "")
+        self.assertIn("Take-Off 101", takeoff.short_summary or "")
+        self.assertIsNone(takeoff.full_description)
+
     def test_known_urls_and_failed_listing_sets_incomplete(self):
         known = {
             "https://takeoff.turkishairlines.com/jobpostings/take-off-101-yaz-donemi",

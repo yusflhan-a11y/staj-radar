@@ -11,7 +11,19 @@ PASSWORD_SALT_BYTES = 16
 PASSWORD_MIN_LENGTH = 6
 PASSWORD_MAX_LENGTH = 128
 
+GRADE_LEVEL_OPTIONS: Tuple[str, ...] = (
+    "Hazırlık",
+    "1. Sınıf",
+    "2. Sınıf",
+    "3. Sınıf",
+    "4. Sınıf",
+    "Yüksek Lisans / Doktora",
+    "Yeni Mezun",
+)
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_PHONE_SEPARATOR_RE = re.compile(r"[\s\-().+]+")
+_INVALID_PHONE_MESSAGE = "Geçerli bir cep telefonu numarası girin (ör. 05XX XXX XX XX)."
 
 
 def hash_password(password: str) -> str:
@@ -83,6 +95,47 @@ def validate_password(password: str) -> Optional[str]:
     if len(password) > PASSWORD_MAX_LENGTH:
         return f"Şifre en fazla {PASSWORD_MAX_LENGTH} karakter olabilir."
     return None
+
+
+def normalize_and_validate_phone(raw: str) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Türkiye cep telefonu numarasını temizler ve E.164 (+905XXXXXXXXX) biçimine dönüştürür.
+    Geçerliyse (normalize_numara, None), geçersizse (None, Türkçe hata mesajı) döndürür.
+    """
+    if not isinstance(raw, str):
+        return None, _INVALID_PHONE_MESSAGE
+    digits = _PHONE_SEPARATOR_RE.sub("", raw)
+    if not digits or not digits.isascii() or not digits.isdigit():
+        return None, _INVALID_PHONE_MESSAGE
+    if len(digits) == 12 and digits.startswith("905"):
+        return f"+90{digits[2:]}", None
+    if len(digits) == 11 and digits.startswith("05"):
+        return f"+90{digits[1:]}", None
+    if len(digits) == 10 and digits.startswith("5"):
+        return f"+90{digits}", None
+    return None, _INVALID_PHONE_MESSAGE
+
+
+def validate_required_text(
+    value: str,
+    label: str,
+    min_len: int = 2,
+    max_len: int = 150,
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Zorunlu metin alanındaki fazla boşlukları sadeleştirip uzunluk sınırlarını doğrular.
+    Geçerliyse (temiz_metin, None), geçersizse (None, Türkçe hata mesajı) döndürür.
+    """
+    if not isinstance(value, str):
+        return None, f"{label} alanı zorunludur."
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return None, f"{label} alanı zorunludur."
+    if len(cleaned) < min_len:
+        return None, f"{label} en az {min_len} karakter olmalıdır."
+    if len(cleaned) > max_len:
+        return None, f"{label} en fazla {max_len} karakter olabilir."
+    return cleaned, None
 
 
 def hash_session_token(raw_token: str) -> str:

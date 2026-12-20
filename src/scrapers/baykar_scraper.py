@@ -509,7 +509,65 @@ class BaykarScraper(BaseScraper):
             "application_deadline": deadline,
         }
 
-    def _build_listing(self, item: Dict[str, Any], seen_urls: Set[str]) -> Optional[RawJobListing]:
+    def _fetch_program_deadlines(self) -> Dict[str, str]:
+        """
+        `/tr/staj/` sayfasından dönem bazlı 'Son Başvuru Tarihi' bilgilerini
+        (ör. '2027 yaz dönemi staj' -> '15.01.2027') çıkarır.
+        """
+        raw_html = self.fetch_page(f"{self.base_url}/tr/staj/")
+        if not raw_html:
+            return {}
+
+        soup = BeautifulSoup(raw_html, "html.parser")
+        for tag in soup(["script", "style", "noscript", "svg"]):
+            tag.decompose()
+        page_text = " ".join(soup.get_text(" ", strip=True).split())
+        if not page_text:
+            return {}
+
+        deadlines: Dict[str, str] = {}
+        pattern = re.compile(
+            r"(20\d{2}\s+(?:yaz|kış|kis|bahar|güz|guz)(?:\s+dönemi|\s+donemi)?\s+staj(?:ı|i)?)"
+            r".{0,220}?son\s+başvuru\s+tarihi\s*[:\-]?\s*(\d{2}\.\d{2}\.\d{4})",
+            re.IGNORECASE,
+        )
+        for match in pattern.finditer(page_text):
+            key = _tr_lower(" ".join(match.group(1).split()))
+            deadlines.setdefault(key, match.group(2))
+
+        if not deadlines:
+            fallback = re.search(
+                r"son\s+başvuru\s+tarihi\s*[:\-]?\s*(\d{2}\.\d{2}\.\d{4})",
+                page_text,
+                re.IGNORECASE,
+            )
+            if fallback:
+                deadlines["*"] = fallback.group(1)
+
+        if deadlines:
+            logger.info(f"[{self.platform_name}] Dönem son başvuru tarihleri: {deadlines}")
+        return deadlines
+
+    def _lookup_program_deadline(
+        self,
+        type_text: str,
+        title: str,
+        program_deadlines: Dict[str, str],
+    ) -> Optional[str]:
+        if not program_deadlines:
+            return None
+        haystack = _tr_lower(f"{type_text} {title}")
+        for key, value in program_deadlines.items():
+            if key != "*" and key in haystack:
+                return value
+        return program_deadlines.get("*")
+
+    def _build_listing(
+        self,
+        item: Dict[str, Any],
+        seen_urls: Set[str],
+        program_deadlines: Optional[Dict[str, str]] = None,
+    ) -> Optional[RawJobListing]:
         """Tek bir API kaydını doğrular, gerekirse detay sayfasıyla zenginleştirir."""
         if item.get("active") is not True or item.get("visible") is not True:
             return None
@@ -574,6 +632,13 @@ class BaykarScraper(BaseScraper):
                 if detail_data.get("application_deadline"):
                     application_deadline = detail_data["application_deadline"]
 
+        if not application_deadline and program_deadlines:
+            application_deadline = self._lookup_program_deadline(
+                type_text=type_text,
+                title=title,
+                program_deadlines=program_deadlines,
+            )
+
         # Güvenlik ağı: lokasyon alanında asla "Asya" çıkmasın
         if "asya" in _tr_lower(location):
             location = re.sub(r"\basya\b", "Anadolu", location, flags=re.IGNORECASE)
@@ -617,6 +682,7 @@ class BaykarScraper(BaseScraper):
 
         try:
             type_ids = self._discover_internship_type_ids()
+            program_deadlines = self._fetch_program_deadlines()
 
             for type_id in type_ids:
                 page_num = 1
@@ -661,7 +727,7 @@ class BaykarScraper(BaseScraper):
                     for item in results:
                         if not isinstance(item, dict):
                             continue
-                        listing = self._build_listing(item, seen_urls)
+                        listing = self._build_listing(item, seen_urls, program_deadlines)
                         if listing is not None:
                             listings.append(listing)
 

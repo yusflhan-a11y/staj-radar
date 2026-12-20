@@ -1,9 +1,46 @@
 import type { SavedJobEntry } from "@/types/job";
 
+export const GRADE_LEVEL_OPTIONS = [
+  "Hazırlık",
+  "1. Sınıf",
+  "2. Sınıf",
+  "3. Sınıf",
+  "4. Sınıf",
+  "Yüksek Lisans / Doktora",
+  "Yeni Mezun",
+] as const;
+
+export type GradeLevelOption = (typeof GRADE_LEVEL_OPTIONS)[number];
+
+export function isValidTurkishPhone(raw: string): boolean {
+  const cleaned = raw.trim().replace(/[\s\-().]/g, "");
+  if (!/^\+?\d+$/.test(cleaned)) {
+    return false;
+  }
+  if (cleaned.startsWith("+")) {
+    return /^\+905\d{9}$/.test(cleaned);
+  }
+  if (cleaned.length === 10) {
+    return /^5\d{9}$/.test(cleaned);
+  }
+  if (cleaned.length === 11) {
+    return /^05\d{9}$/.test(cleaned);
+  }
+  if (cleaned.length === 12) {
+    return /^905\d{9}$/.test(cleaned);
+  }
+  return false;
+}
+
 export interface AuthUser {
   id: number;
   email: string;
   display_name: string | null;
+  phone?: string | null;
+  university?: string | null;
+  department?: string | null;
+  grade_level?: string | null;
+  city?: string | null;
   created_at: string;
 }
 
@@ -24,10 +61,15 @@ export interface UserSyncResponse extends UserSyncPayload {
   updated_at: string | null;
 }
 
-export interface RegisterPayload {
+export interface RegisterParams {
+  display_name: string;
   email: string;
+  phone: string;
+  university: string;
+  department: string;
+  grade_level: string;
+  city: string;
   password: string;
-  display_name?: string;
 }
 
 export interface LoginPayload {
@@ -119,15 +161,18 @@ async function requestAuthJson<T>(
 
 export async function registerAccount(
   baseUrl: string,
-  payload: RegisterPayload
+  payload: RegisterParams
 ): Promise<AuthResponse> {
-  const body: { email: string; password: string; display_name?: string } = {
+  const body: RegisterParams = {
+    display_name: payload.display_name.trim(),
     email: payload.email.trim(),
+    phone: payload.phone.trim(),
+    university: payload.university.trim(),
+    department: payload.department.trim(),
+    grade_level: payload.grade_level.trim(),
+    city: payload.city.trim(),
     password: payload.password,
   };
-  if (payload.display_name?.trim()) {
-    body.display_name = payload.display_name.trim();
-  }
   return requestAuthJson<AuthResponse>(baseUrl, "/auth/register", {
     method: "POST",
     body,

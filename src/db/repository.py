@@ -1673,18 +1673,32 @@ class JobRepository:
         email: str,
         password_hash: str,
         display_name: Optional[str] = None,
+        phone: Optional[str] = None,
+        university: Optional[str] = None,
+        department: Optional[str] = None,
+        grade_level: Optional[str] = None,
+        city: Optional[str] = None,
     ) -> Optional[UserRecord]:
         """Yeni kullanıcı hesabı oluşturur; e-posta zaten kayıtlıysa None döndürür."""
+
+        def _clean(value: Optional[str]) -> Optional[str]:
+            if not isinstance(value, str):
+                return None
+            stripped = value.strip()
+            return stripped or None
+
         clean_email = normalize_email(email)
-        clean_name = display_name.strip() if isinstance(display_name, str) else None
-        if clean_name == "":
-            clean_name = None
         now = datetime.now()
 
         with self.session_factory() as session:
             user = UserRecord(
                 email=clean_email,
-                display_name=clean_name,
+                display_name=_clean(display_name),
+                phone=_clean(phone),
+                university=_clean(university),
+                department=_clean(department),
+                grade_level=_clean(grade_level),
+                city=_clean(city),
                 password_hash=password_hash,
                 created_at=now,
                 updated_at=now,

@@ -11,6 +11,8 @@ import {
   AuthApiError,
   fetchCurrentUser,
   fetchSyncedState,
+  GRADE_LEVEL_OPTIONS,
+  isValidTurkishPhone,
   loginAccount,
   logoutAccount,
   mergeSyncedState,
@@ -515,6 +517,11 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
     id: 7,
     email: "ogrenci@example.com",
     display_name: "Deniz Yılmaz",
+    phone: "0555 123 45 67",
+    university: "Boğaziçi Üniversitesi",
+    department: "Bilgisayar Mühendisliği",
+    grade_level: "3. Sınıf",
+    city: "İstanbul",
     created_at: "2026-12-20T10:00:00Z",
   };
   const mockAuthResp = { token: "tok_abc123", user: mockUser };
@@ -562,26 +569,26 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
 
   try {
     const reg = await registerAccount("http://127.0.0.1:8000/", {
-      email: "  ogrenci@example.com  ",
-      password: "secretpassword",
       display_name: "  Deniz Yılmaz  ",
+      email: "  ogrenci@example.com  ",
+      phone: "  0555 123 45 67  ",
+      university: "  Boğaziçi Üniversitesi  ",
+      department: "  Bilgisayar Mühendisliği  ",
+      grade_level: "  3. Sınıf  ",
+      city: "  İstanbul  ",
+      password: "secretpassword",
     });
     assert.deepEqual(reg, mockAuthResp);
     assert.equal(requests[0].url, "http://127.0.0.1:8000/auth/register");
     assert.equal(requests[0].method, "POST");
     assert.deepEqual(requests[0].body, {
-      email: "ogrenci@example.com",
-      password: "secretpassword",
       display_name: "Deniz Yılmaz",
-    });
-
-    await registerAccount("http://127.0.0.1:8000", {
       email: "ogrenci@example.com",
-      password: "secretpassword",
-      display_name: "   ",
-    });
-    assert.deepEqual(requests[1].body, {
-      email: "ogrenci@example.com",
+      phone: "0555 123 45 67",
+      university: "Boğaziçi Üniversitesi",
+      department: "Bilgisayar Mühendisliği",
+      grade_level: "3. Sınıf",
+      city: "İstanbul",
       password: "secretpassword",
     });
 
@@ -590,17 +597,18 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
       password: "secretpassword",
     });
     assert.equal(loggedIn.token, "tok_abc123");
-    assert.equal(requests[2].url, "http://127.0.0.1:8000/auth/login");
-    assert.equal(requests[2].method, "POST");
+    assert.equal(requests[1].url, "http://127.0.0.1:8000/auth/login");
+    assert.equal(requests[1].method, "POST");
 
     const me = await fetchCurrentUser("http://127.0.0.1:8000", "tok_abc123");
     assert.equal(me.email, "ogrenci@example.com");
-    assert.equal(requests[3].headers.Authorization, "Bearer tok_abc123");
+    assert.equal(me.phone, "0555 123 45 67");
+    assert.equal(requests[2].headers.Authorization, "Bearer tok_abc123");
 
     const synced = await fetchSyncedState("http://127.0.0.1:8000", "tok_abc123");
     assert.equal(synced.updated_at, "2026-12-20T12:00:00Z");
-    assert.equal(requests[4].method, "GET");
-    assert.equal(requests[4].headers.Authorization, "Bearer tok_abc123");
+    assert.equal(requests[3].method, "GET");
+    assert.equal(requests[3].headers.Authorization, "Bearer tok_abc123");
 
     const pushed = await pushSyncedState(
       "http://127.0.0.1:8000",
@@ -608,10 +616,10 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
       sampleSyncPayload
     );
     assert.deepEqual(pushed.notes, { "101": "Mülakata hazırlan" });
-    assert.equal(requests[5].url, "http://127.0.0.1:8000/auth/sync");
-    assert.equal(requests[5].method, "PUT");
-    assert.equal(requests[5].headers.Authorization, "Bearer tok_abc123");
-    assert.deepEqual(requests[5].body, sampleSyncPayload);
+    assert.equal(requests[4].url, "http://127.0.0.1:8000/auth/sync");
+    assert.equal(requests[4].method, "PUT");
+    assert.equal(requests[4].headers.Authorization, "Bearer tok_abc123");
+    assert.deepEqual(requests[4].body, sampleSyncPayload);
 
     const merged = await mergeSyncedState(
       "http://127.0.0.1:8000",
@@ -619,16 +627,16 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
       sampleSyncPayload
     );
     assert.deepEqual(merged.hidden, { "102": true });
-    assert.equal(requests[6].url, "http://127.0.0.1:8000/auth/sync/merge");
-    assert.equal(requests[6].method, "POST");
-    assert.equal(requests[6].headers.Authorization, "Bearer tok_abc123");
-    assert.deepEqual(requests[6].body, sampleSyncPayload);
+    assert.equal(requests[5].url, "http://127.0.0.1:8000/auth/sync/merge");
+    assert.equal(requests[5].method, "POST");
+    assert.equal(requests[5].headers.Authorization, "Bearer tok_abc123");
+    assert.deepEqual(requests[5].body, sampleSyncPayload);
 
     const loggedOut = await logoutAccount("http://127.0.0.1:8000", "tok_abc123");
     assert.deepEqual(loggedOut, { ok: true });
-    assert.equal(requests[7].url, "http://127.0.0.1:8000/auth/logout");
-    assert.equal(requests[7].method, "POST");
-    assert.equal(requests[7].headers.Authorization, "Bearer tok_abc123");
+    assert.equal(requests[6].url, "http://127.0.0.1:8000/auth/logout");
+    assert.equal(requests[6].method, "POST");
+    assert.equal(requests[6].headers.Authorization, "Bearer tok_abc123");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -666,7 +674,13 @@ test("auth service parses Turkish detail errors and exposes HTTP status on AuthA
     await assert.rejects(
       () =>
         registerAccount("http://127.0.0.1:8000", {
+          display_name: "Deniz Yılmaz",
           email: "gecersiz",
+          phone: "0555 123 45 67",
+          university: "İTÜ",
+          department: "Bilgisayar Mühendisliği",
+          grade_level: "3. Sınıf",
+          city: "İstanbul",
           password: "secretpassword",
         }),
       /Geçerli bir e-posta adresi girin\./
@@ -715,5 +729,50 @@ test("AuthContext, BookmarksContext, RootLayout, and Radar account sync wiring c
   assert.ok(radarSrc.includes("Eşitleniyor..."));
   assert.ok(radarSrc.includes("Eşitlendi"));
   assert.ok(radarSrc.includes('keyboardType="email-address"'));
+  assert.ok(radarSrc.includes('keyboardType="phone-pad"'));
   assert.ok(radarSrc.includes("secureTextEntry"));
+  assert.ok(!radarSrc.includes("(isteğe bağlı)"));
+  assert.ok(radarSrc.includes("Ad Soyad"));
+  assert.ok(radarSrc.includes("Telefon Numarası"));
+  assert.ok(radarSrc.includes("05XX XXX XX XX"));
+  assert.ok(radarSrc.includes("İleride SMS bildirimleri için kullanılacaktır."));
+  assert.ok(radarSrc.includes("Üniversite"));
+  assert.ok(radarSrc.includes("Bölüm"));
+  assert.ok(radarSrc.includes("Sınıf / Durum"));
+  assert.ok(radarSrc.includes("Şehir"));
+  assert.ok(radarSrc.includes("GRADE_LEVEL_OPTIONS"));
+  assert.ok(radarSrc.includes("isValidTurkishPhone"));
+  assert.ok(radarSrc.includes("user.phone"));
+  assert.ok(radarSrc.includes("user.university"));
+  assert.ok(radarSrc.includes("user.department"));
+  assert.ok(radarSrc.includes("user.grade_level"));
+  assert.ok(radarSrc.includes("user.city"));
+});
+
+test("GRADE_LEVEL_OPTIONS and isValidTurkishPhone match registration contract", () => {
+  assert.deepEqual(GRADE_LEVEL_OPTIONS, [
+    "Hazırlık",
+    "1. Sınıf",
+    "2. Sınıf",
+    "3. Sınıf",
+    "4. Sınıf",
+    "Yüksek Lisans / Doktora",
+    "Yeni Mezun",
+  ]);
+
+  assert.equal(isValidTurkishPhone("0555 123 45 67"), true);
+  assert.equal(isValidTurkishPhone("+90 555 123 45 67"), true);
+  assert.equal(isValidTurkishPhone("+90 (532) 123-45.67"), true);
+  assert.equal(isValidTurkishPhone("905321234567"), true);
+  assert.equal(isValidTurkishPhone("5321234567"), true);
+  assert.equal(isValidTurkishPhone("0532-123-45-67"), true);
+
+  assert.equal(isValidTurkishPhone(""), false);
+  assert.equal(isValidTurkishPhone("0212 123 45 67"), false);
+  assert.equal(isValidTurkishPhone("0555 123 45 6"), false);
+  assert.equal(isValidTurkishPhone("0555 123 45 678"), false);
+  assert.equal(isValidTurkishPhone("+5551234567"), false);
+  assert.equal(isValidTurkishPhone("+44 555 123 45 67"), false);
+  assert.equal(isValidTurkishPhone("0555 abc 45 67"), false);
+  assert.equal(isValidTurkishPhone("+90 0555 123 45 67"), false);
 });

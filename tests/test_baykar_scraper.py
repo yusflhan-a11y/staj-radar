@@ -302,6 +302,58 @@ class TestBaykarScraper(unittest.TestCase):
         self.assertIn("Linux", third.full_description or "")
         self.assertTrue(scraper.last_scrape_completed)
 
+    def test_program_deadline_fallback_and_detail_priority(self):
+        staj_overview_html = """
+        <html><body>
+          <section>
+            <h2>2027 Yaz Dönemi Staj</h2>
+            <p>Başvuru sürecimiz başlamıştır. Son Başvuru Tarihi 15.01.2027</p>
+          </section>
+          <section>
+            <h2>2027 Kış Dönemi Staj</h2>
+            <p>Son Başvuru Tarihi 14.10.2026</p>
+          </section>
+        </body></html>
+        """
+        types_json = _make_types_response([{"id": 305, "text": "2027 Yaz Dönemi Staj"}])
+        responses: Dict[str, Optional[str]] = {
+            TYPES_URL: types_json,
+            "https://kariyer.baykartech.com/tr/staj/": staj_overview_html,
+            LIST_URL_TEMPLATE.format(page=1, type_id=305): _make_list_response(
+                [
+                    _make_item(
+                        1,
+                        "2027 Yaz Dönemi Staj | Konfigürasyon",
+                        "yaz-konfig",
+                        type_id=305,
+                        type_text="2027 Yaz Dönemi Staj",
+                    ),
+                    _make_item(
+                        2,
+                        "2027 Yaz Dönemi Staj | Özel Tarih",
+                        "yaz-ozel-tarih",
+                        type_id=305,
+                        type_text="2027 Yaz Dönemi Staj",
+                    ),
+                ]
+            ),
+            DETAIL_URL_TEMPLATE.format(slug="yaz-konfig"): "<html><body><main><p>Yazılım mühendisliği stajı.</p></main></body></html>",
+            DETAIL_URL_TEMPLATE.format(slug="yaz-ozel-tarih"): "<html><body><main><p>Son Başvuru: 31.01.2027</p></main></body></html>",
+        }
+        scraper = BaykarScraper(max_pages=1, fetch_details=True, request_delay=0.0)
+        with patch.object(scraper, "fetch_page", side_effect=lambda url: responses.get(url)):
+            listings = scraper.scrape()
+
+        by_title = {item.title: item for item in listings}
+        self.assertEqual(
+            by_title["2027 Yaz Dönemi Staj | Konfigürasyon"].application_deadline,
+            "15.01.2027",
+        )
+        self.assertEqual(
+            by_title["2027 Yaz Dönemi Staj | Özel Tarih"].application_deadline,
+            "31.01.2027",
+        )
+
     def test_known_urls_are_skipped_without_detail_fetch(self):
         known_url = DETAIL_URL_TEMPLATE.format(slug="bilinen-staj")
         types_json = _make_types_response([{"id": 305, "text": "2027 Yaz Dönemi Staj"}])

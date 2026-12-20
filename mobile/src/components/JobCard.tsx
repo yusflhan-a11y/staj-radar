@@ -71,9 +71,9 @@ export function JobCard({
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: colors.surface,
+          backgroundColor: job.is_active ? colors.surface : colors.surfaceAlt,
           borderColor: colors.line,
-          opacity: pressed ? 0.94 : job.is_active ? 1 : 0.85,
+          opacity: pressed ? 0.82 : job.is_active ? 1 : 0.64,
         },
       ]}
     >

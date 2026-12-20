@@ -719,13 +719,29 @@ button, input, select {
   flex-direction: column;
   gap: 11px;
   box-shadow: var(--shadow-sm);
-  transition: transform 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  transition: transform 160ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease), opacity 160ms var(--ease), filter 160ms var(--ease);
 }
 
 .job-card:hover {
   transform: translateY(-2px);
   border-color: var(--line-strong);
   box-shadow: var(--shadow-md);
+}
+
+.job-card--expired {
+  background: var(--surface-alt);
+  opacity: 0.64;
+  filter: saturate(0.55);
+  box-shadow: none;
+}
+
+.job-card--expired .job-logo img {
+  filter: grayscale(0.45);
+}
+
+.job-card--expired:hover {
+  opacity: 0.88;
+  filter: saturate(0.85);
 }
 
 .job-card__head {

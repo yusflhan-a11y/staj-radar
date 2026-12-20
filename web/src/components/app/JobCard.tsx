@@ -97,8 +97,7 @@ export function JobCard({
 
   return (
     <article
-      className="job-card"
-      style={!job.is_active ? { opacity: 0.85 } : undefined}
+      className={`job-card${!job.is_active ? " job-card--expired" : ""}`}
     >
       <div className="job-card__head">
         <div className="job-card__brand">

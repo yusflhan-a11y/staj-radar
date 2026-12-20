@@ -189,6 +189,100 @@ class TestCategorizer(unittest.TestCase):
         self.assertIn("Bilgisayar & Yazılım", hybrid_eligible)
         self.assertIn("Tasarım & Medya", hybrid_eligible)
 
+    def test_real_world_audit_precision_cases(self) -> None:
+        """Canlı veritabanı denetiminde yakalanan gerçek hataların regresyon testleri."""
+        cases = [
+            (
+                _make_job(
+                    "AŞÇILIK BÖLÜMÜ STAJYERİ",
+                    full_description="Fabrikamızın mutfak bölümünde görevlendirilmek üzere Meslek Lisesi Aşçılık Bölümü son sınıf stajyer öğrencisi arıyoruz.",
+                ),
+                "Gastronomi & Turizm",
+            ),
+            (
+                _make_job(
+                    "Stajyer",
+                    summary="**STAJYER (ÇİKOLATA VE ÜRETİM BÖLÜMÜ)** Tatlı dünyasının en özel markalarından La Vie Praline.",
+                    full_description="Yiyecek ve içecek sektöründe faaliyet gösteren firmamızın çikolata ve üretim bölümünde stajyer arıyoruz.",
+                ),
+                "Gastronomi & Turizm",
+            ),
+            (
+                _make_job(
+                    "Stajyer",
+                    source_department="Uzman Yardımcısı, Turizm",
+                    summary="Otelimizin Yiyecek & İçecek, Mutfak, İnsan Kaynakları ve Muhasebe departmanlarında görev alacak stajyerler.",
+                ),
+                "Gastronomi & Turizm",
+            ),
+            (
+                _make_job(
+                    "Turizm Operasyon Stajyeri",
+                    source_department="Operasyon",
+                    summary="Turizm sektöründe operasyon ve rezervasyon süreçlerinde görev alacak stajyer.",
+                ),
+                "Gastronomi & Turizm",
+            ),
+            (
+                _make_job(
+                    "Stajyer Etüt Öğretmeni",
+                    source_department="Eğitim",
+                    full_description="Üniversitelerin eğitim fakültelerinden mezun veya son sınıf öğretmen adayları.",
+                ),
+                "Eğitim & Öğretmenlik",
+            ),
+            (
+                _make_job(
+                    "Stajyer Eğitmen",
+                    source_department="Uzman Yardımcısı, Eğitim",
+                    summary="Elizinn Gıda ve Tekstil mağazalarında görev alacak stajyer eğitmen.",
+                ),
+                "Eğitim & Öğretmenlik",
+            ),
+            (
+                _make_job("Career Experıence Drıve Intern – Marketıng"),
+                "Pazarlama & Satış",
+            ),
+            (
+                _make_job("Media Wıntern, Consumer Products", source_department="Program"),
+                "Tasarım & Medya",
+            ),
+            (
+                _make_job(
+                    "Sourcing Intern",
+                    source_department="Üretim / İmalat",
+                    full_description="Tekstil koleksiyonları için tedarik ve üretim süreçlerine destek.",
+                ),
+                "Endüstri & Operasyon",
+            ),
+            (
+                _make_job(
+                    "Yarı Zamanlı Ürün Geliştirme ve Test Asistanı",
+                    full_description="Yeni nesil insan kaynakları teknolojileri geliştiren şirketimizde işletmelerin İK ve işe alım süreçlerini dijitalleştiren bulut tabanlı SaaS ürünlerimiz (HRinONE ve HireinONE) için ürün geliştirme ve test asistanı arıyoruz.",
+                ),
+                "Bilgisayar & Yazılım",
+            ),
+            (
+                _make_job(
+                    "Stajyer",
+                    source_department="İnsan Kaynakları",
+                    full_description="Prefabrik Sanayi Yapıları, Köprü Kirişleri, Altyapı Ürünleri ve Çevre Düzenleme Elemanları üretimi yapan fabrikamız için stajyer arıyoruz.",
+                ),
+                "İnsan Kaynakları",
+            ),
+            (
+                _make_job(
+                    "Stajyer (Genel)",
+                    source_department="Uzman, İdari İşler",
+                    full_description="Lokman Hekim Sağlık Grubu bünyesinde idari birimlerimizde görevlendirilmek üzere stajyer öğrenci aranmaktadır.",
+                ),
+                "Finans & Ekonomi & İşletme",
+            ),
+        ]
+        for job, expected in cases:
+            with self.subTest(title=job.title, src=job.source_department):
+                self.assertEqual(categorize_job(job), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

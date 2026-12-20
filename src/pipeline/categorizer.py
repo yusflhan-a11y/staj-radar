@@ -88,6 +88,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "kodlama",
             "yazılımcı",
             "analytics",
+            "saas",
         ],
         [
             "yazılım",
@@ -157,6 +158,9 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "sap danışman",
             "erp danışman",
             "robotic process",
+            "test asistan",
+            "yazılım test",
+            "ürün geliştirme",
         ],
     ),
     "Elektrik & Elektronik": (
@@ -316,6 +320,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "import",
             "merchandiser",
             "isg",
+            "sourcing",
         ],
         [
             "endüstri mühendis",
@@ -649,6 +654,8 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "nakit akışı",
             "finans uzman",
             "finans stajyer",
+            "idari işler",
+            "idari birimler",
         ],
     ),
     "İnsan Kaynakları": (
@@ -665,7 +672,6 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "oryantasyon",
             "onboarding",
             "headhunter",
-            "sourcing",
         ],
         [
             "insan kaynakları",
@@ -675,6 +681,8 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "insan ve kültür",
             "işe alım",
             "talent acquisition",
+            "talent sourcing",
+            "candidate sourcing",
             "yetenek kazanımı",
             "yetenek yönetimi",
             "talent management",
@@ -778,6 +786,7 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "storyboard",
             "tipografi",
             "podcast",
+            "media",
         ],
         [
             "ui/ux",
@@ -813,6 +822,72 @@ DEPARTMENT_RULES: Dict[str, Tuple[List[str], List[str]]] = {
             "sosyal medya tasarım",
         ],
     ),
+    "Gastronomi & Turizm": (
+        [
+            "aşçılık",
+            "aşçı",
+            "gastronomi",
+            "mutfak",
+            "pastacılık",
+            "pastacı",
+            "pastane",
+            "barista",
+            "turizm",
+            "otel",
+            "otelcilik",
+            "konaklama",
+            "resepsiyon",
+            "rezervasyon",
+            "f&b",
+            "catering",
+            "restoran",
+            "çikolata",
+            "şef",
+        ],
+        [
+            "yiyecek ve içecek",
+            "yiyecek içecek",
+            "food and beverage",
+            "food & beverage",
+            "mutfak bölüm",
+            "aşçılık bölüm",
+            "turizm işletme",
+            "turizm operasyon",
+            "otel işletme",
+            "ön büro",
+            "front office",
+            "kat hizmetleri",
+            "housekeeping",
+        ],
+    ),
+    "Eğitim & Öğretmenlik": (
+        [
+            "öğretmen",
+            "öğretmenlik",
+            "eğitmen",
+            "etüt",
+            "pedagoji",
+            "pedagog",
+            "rehberlik",
+            "dershane",
+            "akademisyen",
+            "okutman",
+            "eğitimci",
+            "anaokulu",
+            "kreş",
+        ],
+        [
+            "eğitim fakülte",
+            "eğitim kurum",
+            "eğitim sektör",
+            "özel eğitim",
+            "okul öncesi",
+            "etüt öğretmen",
+            "stajyer öğretmen",
+            "stajyer eğitmen",
+            "eğitim danışman",
+        ],
+    ),
 }
 
 # Türkçe harfleri de kelime karakteri sayan sınır deseni
@@ -834,21 +909,30 @@ def _text_variants(text: str) -> List[str]:
     return [tr_ver] if tr_ver == en_ver else [tr_ver, en_ver]
 
 
+def _ascii_dotless_lower(text: str) -> str:
+    """Türkçe noktasız 'ı' harfini yalnızca uzun ASCII İngilizce kelimeler için 'i'ye normalize eder."""
+    return text.replace("İ", "i").replace("I", "i").replace("ı", "i").lower()
+
+
 def _count_matches(text: str, exact_words: List[str], phrases: List[str]) -> int:
     """Bir metindeki kategori eşleşme sayısını hesaplar."""
     if not text:
         return 0
 
     variants = _text_variants(text)
+    ascii_variant = _ascii_dotless_lower(text)
+    ascii_variants = variants if ascii_variant in variants else [*variants, ascii_variant]
     matches = 0
 
     for word in exact_words:
         pattern = rf"(?<!{_WORD_CHAR}){re.escape(word)}(?!{_WORD_CHAR})"
-        if any(re.search(pattern, variant) for variant in variants):
+        pool = ascii_variants if (word.isascii() and len(word) >= 4) else variants
+        if any(re.search(pattern, variant) for variant in pool):
             matches += 1
 
     for phrase in phrases:
-        if any(phrase in variant for variant in variants):
+        pool = ascii_variants if (phrase.isascii() and len(phrase) >= 4) else variants
+        if any(phrase in variant for variant in pool):
             matches += 1
 
     return matches
@@ -898,16 +982,24 @@ def categorize_job_details(job: RawJobListing) -> Tuple[str, List[str]]:
     for category, (exact_words, phrases) in DEPARTMENT_RULES.items():
         title_hits = _count_matches(title_text, exact_words, phrases)
         dept_hits = _count_matches(searchable_dept, exact_words, phrases)
+        if category == "Eğitim & Öğretmenlik" and searchable_dept:
+            dept_tr = turkish_lower(searchable_dept)
+            if (
+                re.search(rf"(?<!{_WORD_CHAR})eğitim(?!{_WORD_CHAR})", dept_tr)
+                and "eğitim ve gelişim" not in dept_tr
+            ):
+                dept_hits += 1
         summary_hits = _count_matches(summary_text, exact_words, phrases)
         full_hits = _count_matches(full_text, exact_words, phrases)
 
-        bg_score = (title_hits * 5) + (dept_hits * 4) + (summary_hits * 2) + full_hits
+        capped_full = min(full_hits, 3)
+        bg_score = (title_hits * 8) + (dept_hits * 6) + (summary_hits * 2) + capped_full
         category_stats[category] = (title_hits, dept_hits, summary_hits, full_hits, bg_score)
 
         # Görünen ana etiket puanı
         eff_dept_hits = 0 if is_generic_dept else dept_hits
-        eff_full_hits = 0 if (is_generic_dept and title_hits == 0) else full_hits
-        strong_score = (title_hits * 5) + (eff_dept_hits * 4) + (summary_hits * 2)
+        eff_full_hits = 0 if (is_generic_dept and title_hits == 0) else capped_full
+        strong_score = (title_hits * 8) + (eff_dept_hits * 6) + (summary_hits * 2)
         total_score = strong_score + eff_full_hits
         if total_score > 0:
             primary_scores.append((total_score, strong_score, category))

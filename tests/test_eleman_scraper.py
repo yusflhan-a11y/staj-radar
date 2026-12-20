@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from src.models.job import RawJobListing
 from src.scrapers.eleman_scraper import ElemanScraper
 
 LIST_PAGE_1_HTML = """
@@ -336,6 +337,28 @@ class TestElemanScraper(unittest.TestCase):
         )
         self.assertEqual(loc, "İstanbul (Anadolu), Kocaeli")
         self.assertEqual(cities, ["İstanbul", "Kocaeli"])
+
+    def test_only_internships_rejects_experienced_craftsman_roles(self) -> None:
+        usta_job = ElemanScraper(request_delay=0.0)._parse_detail_page(
+            """
+            <html><head><script type="application/ld+json">
+            {
+              "@type": "JobPosting",
+              "title": "Elektrik Ustası / Kalfa",
+              "description": "Deneyimli elektrik usta ve kalfalarını arıyoruz. Uygun niteliklere sahip adaylar başvurabilir.",
+              "employmentType": "Tam Zamanlı",
+              "hiringOrganization": {"name": "Tim Grup Elektrik"}
+            }
+            </script></head><body></body></html>
+            """,
+            RawJobListing(
+                title="Elektrik Ustası / Kalfa",
+                company_name="Tim Grup Elektrik",
+                job_url="https://www.eleman.net/is-ilani/elektrik-ustasi-kalfa-i4807793",
+                source_platform="Eleman.net",
+            ),
+        )
+        self.assertFalse(ElemanScraper._matches_internship_filter(usta_job))
 
 
 if __name__ == "__main__":

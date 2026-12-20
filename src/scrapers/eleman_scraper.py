@@ -118,7 +118,15 @@ _GENERIC_ANCHOR_TEXTS: Set[str] = {
 }
 _INTERNSHIP_PATTERN = re.compile(
     r"(?:staj|\bintern(?:ship|s)?\b|student|öğrenci|trainee|yeni\s+mezun|"
-    r"yetiştirilmek\s+üzere|part[\s-]*time|yarı\s+zamanlı|\baday\w*\b)",
+    r"yetiştirilmek\s+üzere|part[\s-]*time|yarı\s+zamanlı)",
+    re.IGNORECASE,
+)
+_TITLE_STUDENT_EXPLICIT_PATTERN = re.compile(
+    r"(?:staj|\bintern(?:ship|s)?\b|student|öğrenci|yeni\s+mezun|trainee|\baday\b)",
+    re.IGNORECASE,
+)
+_EXPERIENCED_TITLE_BLOCKLIST = re.compile(
+    r"(?:(?<![a-zçğıöşü])(?:usta(?:sı|ba[sş]ı)?|kalfa(?:sı)?|şoför|kurye|kıdemli|senior|müdür(?:ü)?)(?![a-zçğıöşü]))",
     re.IGNORECASE,
 )
 
@@ -563,6 +571,21 @@ class ElemanScraper(BaseScraper):
     @staticmethod
     def _matches_internship_filter(job: RawJobListing, raw_employment_type: str = "") -> bool:
         """`only_internships=True` açıkken ilan başlığı, çalışma türü veya açıklamasını kontrol eder."""
+        title_tr = _tr_lower(job.title or "")
+        title_en = (job.title or "").lower()
+        has_explicit_student_title = bool(
+            _TITLE_STUDENT_EXPLICIT_PATTERN.search(title_tr)
+            or _TITLE_STUDENT_EXPLICIT_PATTERN.search(title_en)
+        )
+        if not has_explicit_student_title and (
+            _EXPERIENCED_TITLE_BLOCKLIST.search(title_tr)
+            or _EXPERIENCED_TITLE_BLOCKLIST.search(title_en)
+        ):
+            return False
+
+        if has_explicit_student_title:
+            return True
+
         haystack = " ".join(
             part
             for part in (

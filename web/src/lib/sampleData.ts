@@ -17,6 +17,8 @@ export const DEPARTMENTS: string[] = [
   "İnsan Kaynakları",
   "Hukuk",
   "Tasarım & Medya",
+  "Gastronomi & Turizm",
+  "Eğitim & Öğretmenlik",
   "Genel / Çok Disiplinli",
 ];
 

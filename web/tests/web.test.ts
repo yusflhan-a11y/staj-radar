@@ -254,7 +254,7 @@ test("mergeRefreshedSavedMap preserves user status/savedAt and keeps 404 entries
 });
 
 test("sampleData and landing copy consistency checks", () => {
-  assert.equal(DEPARTMENTS.length, 12);
+  assert.equal(DEPARTMENTS.length, 14);
   for (const job of SAMPLE_JOBS) {
     assert.ok(!job.title.includes("a Yetenek 3.0"), `Typo found in sample job ${job.id}`);
   }

@@ -12,6 +12,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandMark } from "@/components/BrandMark";
 import { useAppConfig } from "@/context/AppConfigContext";
+import { useAuth } from "@/context/AuthContext";
+import { useBookmarks } from "@/context/BookmarksContext";
 import { useNotifications } from "@/context/NotificationsContext";
 import { fetchCategories, fetchHealth } from "@/services/api";
 import { SAMPLE_CATEGORIES, SAMPLE_HEALTH } from "@/services/sampleData";
@@ -29,6 +31,18 @@ export default function RadarScreen() {
   const { colors, mode, setMode } = useTheme();
   const { apiUrl, previewMode, setApiUrl, resetApiUrl, setPreviewMode } = useAppConfig();
   const {
+    user,
+    loading: authLoading,
+    syncing: authSyncing,
+    lastSyncedAt,
+    error: authError,
+    clearError: clearAuthError,
+    login,
+    register,
+    logout,
+  } = useAuth();
+  const { syncNow } = useBookmarks();
+  const {
     prefs,
     upcomingReminders,
     syncing,
@@ -37,6 +51,13 @@ export default function RadarScreen() {
     disableNotifications,
     updatePrefs,
   } = useNotifications();
+
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [emailDraft, setEmailDraft] = useState("");
+  const [passwordDraft, setPasswordDraft] = useState("");
+  const [displayNameDraft, setDisplayNameDraft] = useState("");
+  const [localAuthError, setLocalAuthError] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [urlDraft, setUrlDraft] = useState(apiUrl);
   const [testing, setTesting] = useState(false);
@@ -88,6 +109,50 @@ export default function RadarScreen() {
     }
   };
 
+  const handleAuthSubmit = async () => {
+    const cleanEmail = emailDraft.trim();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setLocalAuthError("Lütfen geçerli bir e-posta adresi girin.");
+      return;
+    }
+    if (passwordDraft.length < 6) {
+      setLocalAuthError("Şifre en az 6 karakter olmalıdır.");
+      return;
+    }
+
+    setLocalAuthError(null);
+    clearAuthError();
+    setAuthSubmitting(true);
+    try {
+      const ok =
+        authMode === "login"
+          ? await login(cleanEmail, passwordDraft)
+          : await register(cleanEmail, passwordDraft, displayNameDraft.trim() || undefined);
+      if (ok) {
+        setPasswordDraft("");
+        setDisplayNameDraft("");
+      }
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setLocalAuthError(null);
+    clearAuthError();
+    await logout();
+  };
+
+  const formatSyncTime = (iso: string | null): string | null => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return null;
+    return d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  };
+
+  const visibleAuthError = localAuthError || authError;
+  const syncTimeLabel = formatSyncTime(lastSyncedAt);
+
   const maxCat = Math.max(1, ...categories.map((c) => c.count));
 
   return (
@@ -117,6 +182,242 @@ export default function RadarScreen() {
               {health ? health.expired_jobs : "-"}
             </Text>
           </View>
+        </View>
+
+        {/* Account & Cross-Device Sync */}
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <Text style={[styles.cardTitle, { color: colors.ink }]}>
+            Hesap ve Cihazlar Arası Eşitleme
+          </Text>
+
+          {user ? (
+            <>
+              <View
+                style={[
+                  styles.filterSummaryBox,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.line },
+                ]}
+              >
+                {user.display_name ? (
+                  <Text style={{ color: colors.ink, fontSize: 14.5, fontWeight: "700" }}>
+                    {user.display_name}
+                  </Text>
+                ) : null}
+                <Text style={{ color: colors.muted, fontSize: 13, fontWeight: "500" }}>
+                  {user.email}
+                </Text>
+                <View style={styles.syncStatusRow}>
+                  <View
+                    style={[
+                      styles.syncDot,
+                      {
+                        backgroundColor: authSyncing ? colors.warnInk : colors.successInk,
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={{
+                      color: authSyncing ? colors.warnInk : colors.successInk,
+                      fontSize: 12.5,
+                      fontWeight: "600",
+                    }}
+                  >
+                    {authSyncing
+                      ? "Eşitleniyor..."
+                      : syncTimeLabel
+                        ? `Eşitlendi · ${syncTimeLabel}`
+                        : "Eşitlendi"}
+                  </Text>
+                </View>
+              </View>
+
+              {visibleAuthError ? (
+                <View
+                  style={[
+                    styles.errorBox,
+                    { backgroundColor: colors.dangerBg, borderColor: colors.dangerInk },
+                  ]}
+                >
+                  <Text style={{ color: colors.dangerInk, fontSize: 12.5, fontWeight: "600" }}>
+                    {visibleAuthError}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.btnRow}>
+                <Pressable
+                  onPress={syncNow}
+                  disabled={authSyncing}
+                  style={[styles.btn, { backgroundColor: colors.accent, flex: 1.4 }]}
+                >
+                  {authSyncing ? (
+                    <ActivityIndicator color={colors.accentInk} />
+                  ) : (
+                    <Text style={{ color: colors.accentInk, fontWeight: "600" }}>
+                      Şimdi Eşitle
+                    </Text>
+                  )}
+                </Pressable>
+                <Pressable
+                  onPress={handleLogout}
+                  disabled={authLoading}
+                  style={[styles.btn, { borderColor: colors.lineStrong, borderWidth: 1 }]}
+                >
+                  <Text style={{ color: colors.ink, fontWeight: "600" }}>Çıkış Yap</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+                Kaydettiğiniz ilanları, başvuruları, notları ve gizlenen ilanları tüm cihazlarınızda eşitleyin.
+              </Text>
+
+              <View style={styles.themeRow}>
+                {(
+                  [
+                    { value: "login", label: "Giriş Yap" },
+                    { value: "register", label: "Kayıt Ol" },
+                  ] as const
+                ).map((tab) => {
+                  const active = authMode === tab.value;
+                  return (
+                    <Pressable
+                      key={tab.value}
+                      onPress={() => {
+                        setAuthMode(tab.value);
+                        setLocalAuthError(null);
+                        clearAuthError();
+                      }}
+                      style={[
+                        styles.themeBtn,
+                        {
+                          backgroundColor: active ? colors.accent : colors.surfaceAlt,
+                          borderColor: active ? colors.accent : colors.line,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: active ? colors.accentInk : colors.ink,
+                          fontWeight: "600",
+                          fontSize: 13.5,
+                        }}
+                      >
+                        {tab.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={{ gap: 8 }}>
+                {authMode === "register" ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                      Ad Soyad (isteğe bağlı)
+                    </Text>
+                    <TextInput
+                      value={displayNameDraft}
+                      onChangeText={(text) => {
+                        setDisplayNameDraft(text);
+                        if (localAuthError) setLocalAuthError(null);
+                        if (authError) clearAuthError();
+                      }}
+                      autoCapitalize="words"
+                      placeholder="Ad Soyad"
+                      placeholderTextColor={colors.muted}
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: colors.bg,
+                          borderColor: colors.lineStrong,
+                          color: colors.ink,
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+
+                <View style={{ gap: 4 }}>
+                  <Text style={[styles.fieldLabel, { color: colors.muted }]}>E-posta</Text>
+                  <TextInput
+                    value={emailDraft}
+                    onChangeText={(text) => {
+                      setEmailDraft(text);
+                      if (localAuthError) setLocalAuthError(null);
+                      if (authError) clearAuthError();
+                    }}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder="ornek@email.com"
+                    placeholderTextColor={colors.muted}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.bg,
+                        borderColor: colors.lineStrong,
+                        color: colors.ink,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text style={[styles.fieldLabel, { color: colors.muted }]}>Şifre</Text>
+                  <TextInput
+                    value={passwordDraft}
+                    onChangeText={(text) => {
+                      setPasswordDraft(text);
+                      if (localAuthError) setLocalAuthError(null);
+                      if (authError) clearAuthError();
+                    }}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholder="••••••••"
+                    placeholderTextColor={colors.muted}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.bg,
+                        borderColor: colors.lineStrong,
+                        color: colors.ink,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              {visibleAuthError ? (
+                <View
+                  style={[
+                    styles.errorBox,
+                    { backgroundColor: colors.dangerBg, borderColor: colors.dangerInk },
+                  ]}
+                >
+                  <Text style={{ color: colors.dangerInk, fontSize: 12.5, fontWeight: "600" }}>
+                    {visibleAuthError}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Pressable
+                onPress={handleAuthSubmit}
+                disabled={authSubmitting || authLoading}
+                style={[styles.btn, { backgroundColor: colors.accent }]}
+              >
+                {authSubmitting || authLoading ? (
+                  <ActivityIndicator color={colors.accentInk} />
+                ) : (
+                  <Text style={{ color: colors.accentInk, fontWeight: "600" }}>
+                    {authMode === "login" ? "Giriş Yap" : "Kayıt Ol"}
+                  </Text>
+                )}
+              </Pressable>
+            </>
+          )}
         </View>
 
         {/* Theme Mode */}
@@ -458,5 +759,25 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     gap: 4,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  syncStatusRow: {
+    marginTop: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  syncDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+  },
+  errorBox: {
+    padding: 10,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
   },
 });

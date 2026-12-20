@@ -1,11 +1,12 @@
 "use client";
 
-import { RefreshCw, Search, Server, SlidersHorizontal, X } from "lucide-react";
+import { RefreshCw, Search, Server, SlidersHorizontal, User, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthModal, type SyncStatus } from "@/components/app/AuthModal";
 import { JobCard } from "@/components/app/JobCard";
 import { JobDetailDrawer } from "@/components/app/JobDetailDrawer";
 import {
@@ -18,6 +19,21 @@ import {
   getDefaultApiUrl,
   setApiBaseUrl,
 } from "@/lib/api";
+import {
+  AuthApiError,
+  clearStoredAuthToken,
+  fetchCurrentUser,
+  fetchSyncedState,
+  getStoredAuthToken,
+  logoutAccount,
+  mergeSyncedState,
+  pushSyncedState,
+  setStoredAuthToken,
+  type AuthResponse,
+  type AuthUser,
+  type UserSyncPayload,
+  type UserSyncResponse,
+} from "@/lib/auth";
 import {
   filterAndSortJobs,
   getSortOptionsForTab,
@@ -70,6 +86,94 @@ interface PersistedWebFilters {
   sort?: string;
 }
 
+function toStringKeyedMap<T>(map: Record<number, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(map)) {
+    const id = Number(key);
+    if (Number.isInteger(id) && id > 0) {
+      out[String(id)] = value;
+    }
+  }
+  return out;
+}
+
+function fromStringKeyedSaved(
+  map: Record<string, SavedJobEntry> | undefined | null
+): Record<number, SavedJobEntry> {
+  const out: Record<number, SavedJobEntry> = {};
+  if (!map || typeof map !== "object") return out;
+  for (const [key, value] of Object.entries(map)) {
+    const id = Number(key);
+    if (Number.isInteger(id) && id > 0 && value && typeof value === "object" && value.job) {
+      out[id] = value;
+    }
+  }
+  return out;
+}
+
+function fromStringKeyedNotes(
+  map: Record<string, string> | undefined | null
+): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!map || typeof map !== "object") return out;
+  for (const [key, value] of Object.entries(map)) {
+    const id = Number(key);
+    if (Number.isInteger(id) && id > 0 && typeof value === "string" && value.trim() !== "") {
+      out[id] = value;
+    }
+  }
+  return out;
+}
+
+function fromStringKeyedHidden(
+  map: Record<string, true> | undefined | null
+): Record<number, true> {
+  const out: Record<number, true> = {};
+  if (!map || typeof map !== "object") return out;
+  for (const [key, value] of Object.entries(map)) {
+    const id = Number(key);
+    if (Number.isInteger(id) && id > 0 && value) {
+      out[id] = true;
+    }
+  }
+  return out;
+}
+
+function buildUserSyncPayload(
+  saved: Record<number, SavedJobEntry>,
+  applied: Record<number, SavedJobEntry>,
+  notes: Record<number, string>,
+  hidden: Record<number, true>,
+  filters: PersistedWebFilters
+): UserSyncPayload {
+  return {
+    saved: toStringKeyedMap(saved),
+    applied: toStringKeyedMap(applied),
+    notes: toStringKeyedMap(notes),
+    hidden: toStringKeyedMap(hidden),
+    filters: {
+      department: filters.department ?? "",
+      city: filters.city ?? "",
+      includeNationwide: filters.includeNationwide ?? true,
+      workModel: filters.workModel ?? "",
+      jobType: filters.jobType ?? "",
+      candidateLevel: filters.candidateLevel ?? "",
+      platform: filters.platform ?? "",
+      sort: filters.sort ?? "newest",
+    },
+  };
+}
+
+function getAccountLabel(user: AuthUser | null): string {
+  if (!user) return "Giriş Yap";
+  const displayName = user.display_name?.trim();
+  if (displayName) {
+    return displayName.split(/\s+/)[0];
+  }
+  const emailPrefix = user.email.split("@")[0]?.trim();
+  return emailPrefix || "Hesabım";
+}
+
 export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const searchParams = useSearchParams();
   const initialDept = searchParams.get("department") || "";
@@ -116,9 +220,24 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const [appliedMap, setAppliedMap] = useState<Record<number, SavedJobEntry>>({});
   const appliedMapRef = useRef<Record<number, SavedJobEntry>>({});
   const [notesMap, setNotesMap] = useState<Record<number, string>>({});
+  const notesMapRef = useRef<Record<number, string>>({});
   const [hiddenMap, setHiddenMap] = useState<Record<number, true>>({});
+  const hiddenMapRef = useRef<Record<number, true>>({});
   const [filtersHydrated, setFiltersHydrated] = useState<boolean>(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
+
+  // Account & Cross-Device Sync
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  const currentFiltersRef = useRef<PersistedWebFilters>({});
+  const tabRef = useRef<ViewTab>(resolvedInitialTab);
+  const skipNextSyncPushRef = useRef<boolean>(false);
+  const lastPushedJsonRef = useRef<string>("");
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // API Server URL Modal
   const [apiModalOpen, setApiModalOpen] = useState<boolean>(false);
@@ -243,37 +362,41 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const persistedFilters = useMemo<PersistedWebFilters>(
+    () => ({
+      department,
+      city,
+      includeNationwide,
+      workModel,
+      jobType,
+      candidateLevel,
+      platform,
+      sort,
+    }),
+    [
+      department,
+      city,
+      includeNationwide,
+      workModel,
+      jobType,
+      candidateLevel,
+      platform,
+      sort,
+    ]
+  );
+
   // Persist active filter preferences after initial hydration
   useEffect(() => {
+    currentFiltersRef.current = persistedFilters;
     if (!filtersHydrated) return;
     try {
-      const payload: PersistedWebFilters = {
-        department,
-        city,
-        includeNationwide,
-        workModel,
-        jobType,
-        candidateLevel,
-        platform,
-        sort,
-      };
-      localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(persistedFilters));
     } catch {
       // Ignore storage errors
     }
-  }, [
-    filtersHydrated,
-    department,
-    city,
-    includeNationwide,
-    workModel,
-    jobType,
-    candidateLevel,
-    platform,
-    sort,
-  ]);
+  }, [filtersHydrated, persistedFilters]);
 
-  // Keep refs in sync for tab refresh
+  // Keep refs in sync for tab refresh and cloud sync
   useEffect(() => {
     savedMapRef.current = savedMap;
   }, [savedMap]);
@@ -281,6 +404,325 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   useEffect(() => {
     appliedMapRef.current = appliedMap;
   }, [appliedMap]);
+
+  useEffect(() => {
+    notesMapRef.current = notesMap;
+  }, [notesMap]);
+
+  useEffect(() => {
+    hiddenMapRef.current = hiddenMap;
+  }, [hiddenMap]);
+
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
+
+  const applySyncedResponse = useCallback(
+    (resp: UserSyncResponse, respectUrlOverrides = false) => {
+      const nextSaved = fromStringKeyedSaved(resp.saved);
+      const nextApplied = fromStringKeyedSaved(resp.applied);
+      const nextNotes = fromStringKeyedNotes(resp.notes);
+      const nextHidden = fromStringKeyedHidden(resp.hidden);
+
+      const serverFilters =
+        resp.filters && typeof resp.filters === "object" ? resp.filters : {};
+      const hasServerFilters = Object.keys(serverFilters).length > 0;
+
+      const effectiveFilters: PersistedWebFilters = {
+        ...currentFiltersRef.current,
+      };
+      if (hasServerFilters) {
+        if (
+          typeof serverFilters.department === "string" &&
+          (!respectUrlOverrides || searchParams.get("department") === null)
+        ) {
+          effectiveFilters.department = serverFilters.department;
+        }
+        if (
+          typeof serverFilters.city === "string" &&
+          (!respectUrlOverrides || searchParams.get("city") === null)
+        ) {
+          effectiveFilters.city = serverFilters.city;
+        }
+        if (
+          typeof serverFilters.includeNationwide === "boolean" &&
+          (!respectUrlOverrides || searchParams.get("include_nationwide") === null)
+        ) {
+          effectiveFilters.includeNationwide = serverFilters.includeNationwide;
+        }
+        if (
+          typeof serverFilters.workModel === "string" &&
+          (!respectUrlOverrides || searchParams.get("work_model") === null)
+        ) {
+          effectiveFilters.workModel = serverFilters.workModel;
+        }
+        if (
+          typeof serverFilters.jobType === "string" &&
+          (!respectUrlOverrides || searchParams.get("job_type") === null)
+        ) {
+          effectiveFilters.jobType = serverFilters.jobType;
+        }
+        if (
+          typeof serverFilters.candidateLevel === "string" &&
+          (!respectUrlOverrides || searchParams.get("candidate_level") === null)
+        ) {
+          effectiveFilters.candidateLevel = serverFilters.candidateLevel;
+        }
+        if (
+          typeof serverFilters.platform === "string" &&
+          (!respectUrlOverrides || searchParams.get("platform") === null)
+        ) {
+          effectiveFilters.platform = serverFilters.platform;
+        }
+        if (
+          typeof serverFilters.sort === "string" &&
+          (!respectUrlOverrides || searchParams.get("sort") === null)
+        ) {
+          effectiveFilters.sort = mapSortForTab(serverFilters.sort, tabRef.current);
+        }
+      }
+
+      const normalizedPayload = buildUserSyncPayload(
+        nextSaved,
+        nextApplied,
+        nextNotes,
+        nextHidden,
+        effectiveFilters
+      );
+
+      skipNextSyncPushRef.current = true;
+      lastPushedJsonRef.current = JSON.stringify(normalizedPayload);
+
+      savedMapRef.current = nextSaved;
+      appliedMapRef.current = nextApplied;
+      notesMapRef.current = nextNotes;
+      hiddenMapRef.current = nextHidden;
+      currentFiltersRef.current = normalizedPayload.filters;
+
+      try {
+        localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(nextSaved));
+        localStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(nextApplied));
+        localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(nextNotes));
+        localStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(nextHidden));
+        if (hasServerFilters) {
+          localStorage.setItem(
+            FILTERS_STORAGE_KEY,
+            JSON.stringify(normalizedPayload.filters)
+          );
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      setSavedMap(nextSaved);
+      setAppliedMap(nextApplied);
+      setNotesMap(nextNotes);
+      setHiddenMap(nextHidden);
+
+      if (hasServerFilters) {
+        setDepartment(normalizedPayload.filters.department ?? "");
+        setCity(normalizedPayload.filters.city ?? "");
+        setIncludeNationwide(normalizedPayload.filters.includeNationwide ?? true);
+        setWorkModel(normalizedPayload.filters.workModel ?? "");
+        setJobType(normalizedPayload.filters.jobType ?? "");
+        setCandidateLevel(normalizedPayload.filters.candidateLevel ?? "");
+        setPlatform(normalizedPayload.filters.platform ?? "");
+        setSort(normalizedPayload.filters.sort ?? "newest");
+      }
+
+      setLastSyncedAt(resp.updated_at || new Date().toISOString());
+      setSyncStatus("synced");
+      setSyncError(null);
+    },
+    [searchParams]
+  );
+
+  // Hydrate authenticated user & synced state on mount when token exists
+  useEffect(() => {
+    if (previewMode || !filtersHydrated) return;
+    const token = getStoredAuthToken();
+    if (!token) return;
+
+    let cancelled = false;
+    authTokenRef.current = token;
+    Promise.all([fetchCurrentUser(token), fetchSyncedState(token)])
+      .then(([user, synced]) => {
+        if (cancelled) return;
+        applySyncedResponse(synced, true);
+        setAuthUser(user);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof AuthApiError && (err.status === 401 || err.status === 403)) {
+          clearStoredAuthToken();
+          authTokenRef.current = null;
+          setAuthUser(null);
+          setSyncStatus("idle");
+          setSyncError(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewMode, filtersHydrated, applySyncedResponse]);
+
+  // Debounced cloud sync push whenever local user data or filters change
+  useEffect(() => {
+    if (!authUser || !filtersHydrated || previewMode) return;
+    const token = authTokenRef.current;
+    if (!token) return;
+
+    if (skipNextSyncPushRef.current) {
+      skipNextSyncPushRef.current = false;
+      return;
+    }
+
+    const payload = buildUserSyncPayload(
+      savedMap,
+      appliedMap,
+      notesMap,
+      hiddenMap,
+      persistedFilters
+    );
+    const serialized = JSON.stringify(payload);
+    if (serialized === lastPushedJsonRef.current) {
+      return;
+    }
+
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      const activeToken = authTokenRef.current;
+      if (!activeToken) return;
+      setSyncStatus("syncing");
+      setSyncError(null);
+      pushSyncedState(activeToken, payload)
+        .then((resp) => {
+          if (authTokenRef.current !== activeToken) return;
+          lastPushedJsonRef.current = serialized;
+          setLastSyncedAt(resp.updated_at || new Date().toISOString());
+          setSyncStatus("synced");
+          setSyncError(null);
+        })
+        .catch((err) => {
+          if (authTokenRef.current !== activeToken) return;
+          if (err instanceof AuthApiError && (err.status === 401 || err.status === 403)) {
+            clearStoredAuthToken();
+            authTokenRef.current = null;
+            setAuthUser(null);
+            setSyncStatus("idle");
+            setSyncError(null);
+            return;
+          }
+          setSyncStatus("error");
+          setSyncError(
+            err instanceof Error ? err.message : "Eşitleme sırasında bir hata oluştu."
+          );
+        });
+    }, 600);
+
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [
+    authUser,
+    filtersHydrated,
+    previewMode,
+    savedMap,
+    appliedMap,
+    notesMap,
+    hiddenMap,
+    persistedFilters,
+  ]);
+
+  const handleAuthSuccess = useCallback(
+    async (auth: AuthResponse) => {
+      setStoredAuthToken(auth.token);
+      authTokenRef.current = auth.token;
+      setSyncStatus("syncing");
+      setSyncError(null);
+
+      const localPayload = buildUserSyncPayload(
+        savedMapRef.current,
+        appliedMapRef.current,
+        notesMapRef.current,
+        hiddenMapRef.current,
+        currentFiltersRef.current
+      );
+
+      try {
+        const merged = await mergeSyncedState(auth.token, localPayload);
+        applySyncedResponse(merged, false);
+        setAuthUser(auth.user);
+      } catch (err) {
+        skipNextSyncPushRef.current = true;
+        setAuthUser(auth.user);
+        setSyncStatus("error");
+        setSyncError(
+          err instanceof Error
+            ? err.message
+            : "Veriler eşitlenirken bir hata oluştu. Tekrar deneyebilirsiniz."
+        );
+      }
+    },
+    [applySyncedResponse]
+  );
+
+  const handleSyncNow = useCallback(async () => {
+    const token = authTokenRef.current;
+    if (!token) return;
+    setSyncStatus("syncing");
+    setSyncError(null);
+    const localPayload = buildUserSyncPayload(
+      savedMapRef.current,
+      appliedMapRef.current,
+      notesMapRef.current,
+      hiddenMapRef.current,
+      currentFiltersRef.current
+    );
+    try {
+      const merged = await mergeSyncedState(token, localPayload);
+      applySyncedResponse(merged, false);
+    } catch (err) {
+      if (err instanceof AuthApiError && (err.status === 401 || err.status === 403)) {
+        clearStoredAuthToken();
+        authTokenRef.current = null;
+        setAuthUser(null);
+        setSyncStatus("idle");
+        setSyncError(null);
+        return;
+      }
+      setSyncStatus("error");
+      setSyncError(
+        err instanceof Error ? err.message : "Eşitleme sırasında bir hata oluştu."
+      );
+    }
+  }, [applySyncedResponse]);
+
+  const handleLogout = useCallback(async () => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    const token = authTokenRef.current;
+    if (token) {
+      await logoutAccount(token).catch(() => undefined);
+    }
+    clearStoredAuthToken();
+    authTokenRef.current = null;
+    lastPushedJsonRef.current = "";
+    skipNextSyncPushRef.current = false;
+    setAuthUser(null);
+    setSyncStatus("idle");
+    setSyncError(null);
+    setLastSyncedAt(null);
+  }, []);
 
   // Refresh saved or applied jobs from API when entering tab
   useEffect(() => {
@@ -966,6 +1408,24 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
             )}
 
             <button
+              id="header-auth-btn"
+              type="button"
+              className={`account-btn ${authUser ? "account-btn--signed-in" : ""}`}
+              onClick={() => setAuthModalOpen(true)}
+              aria-label={authUser ? `Hesabım: ${authUser.email}` : "Giriş Yap"}
+              title={authUser ? authUser.email : "Giriş Yap / Kayıt Ol"}
+            >
+              <User size={16} aria-hidden="true" />
+              <span className="account-btn__label">{getAccountLabel(authUser)}</span>
+              {authUser && (
+                <span
+                  className={`account-btn__dot account-btn__dot--${syncStatus}`}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            <button
               type="button"
               className="icon-btn"
               onClick={() => {
@@ -1608,6 +2068,19 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         onToggleHide={handleToggleHideFromDrawer}
         onChangeStatus={handleChangeStatus}
         onChangeNote={handleChangeNote}
+      />
+
+      {/* Account & Sync Modal */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        user={authUser}
+        syncStatus={syncStatus}
+        syncError={syncError}
+        lastSyncedAt={lastSyncedAt}
+        onAuthSuccess={handleAuthSuccess}
+        onSyncNow={handleSyncNow}
+        onLogout={handleLogout}
       />
 
       {/* API Config Modal */}

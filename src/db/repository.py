@@ -2,13 +2,22 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 import json
 import re
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from loguru import logger
 from sqlalchemy import case, delete, func, literal, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from src.db.models import JobRecord, PushSubscriptionRecord, SyncState
+from src.auth import merge_user_sync_state, normalize_email
+from src.db.models import (
+    JobRecord,
+    PushSubscriptionRecord,
+    SyncState,
+    UserRecord,
+    UserSessionRecord,
+    UserStateRecord,
+)
 from src.db.session import SessionLocal
 from src.models.job import RawJobListing
 from src.pipeline.deduplicator import (
@@ -1591,3 +1600,234 @@ class JobRepository:
             )
             session.commit()
             return bool(result.rowcount)
+
+    # ------------------------------------------------------------------
+    # Kullanıcı Hesapları, Oturumlar ve Cihazlar Arası Senkronizasyon
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _parse_json_dict(raw: Optional[str]) -> Dict[str, Any]:
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    @staticmethod
+    def _normalize_user_state_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+        raw_saved = payload.get("saved")
+        raw_applied = payload.get("applied")
+        raw_notes = payload.get("notes")
+        raw_hidden = payload.get("hidden")
+        raw_filters = payload.get("filters")
+
+        saved = raw_saved if isinstance(raw_saved, dict) else {}
+        applied = raw_applied if isinstance(raw_applied, dict) else {}
+        notes = (
+            {
+                str(k): v
+                for k, v in raw_notes.items()
+                if isinstance(v, str) and v.strip() != ""
+            }
+            if isinstance(raw_notes, dict)
+            else {}
+        )
+        hidden = (
+            {str(k): True for k, v in raw_hidden.items() if bool(v)}
+            if isinstance(raw_hidden, dict)
+            else {}
+        )
+        filters = raw_filters if isinstance(raw_filters, dict) else {}
+
+        return {
+            "saved": saved,
+            "applied": applied,
+            "notes": notes,
+            "hidden": hidden,
+            "filters": filters,
+        }
+
+    def _serialize_user_state_record(self, record: Optional[UserStateRecord]) -> Dict[str, Any]:
+        if record is None:
+            return {
+                "saved": {},
+                "applied": {},
+                "notes": {},
+                "hidden": {},
+                "filters": {},
+                "updated_at": None,
+            }
+        return {
+            "saved": self._parse_json_dict(record.saved_json),
+            "applied": self._parse_json_dict(record.applied_json),
+            "notes": self._parse_json_dict(record.notes_json),
+            "hidden": self._parse_json_dict(record.hidden_json),
+            "filters": self._parse_json_dict(record.filters_json),
+            "updated_at": record.updated_at.isoformat() if record.updated_at else None,
+        }
+
+    def create_user(
+        self,
+        email: str,
+        password_hash: str,
+        display_name: Optional[str] = None,
+    ) -> Optional[UserRecord]:
+        """Yeni kullanıcı hesabı oluşturur; e-posta zaten kayıtlıysa None döndürür."""
+        clean_email = normalize_email(email)
+        clean_name = display_name.strip() if isinstance(display_name, str) else None
+        if clean_name == "":
+            clean_name = None
+        now = datetime.now()
+
+        with self.session_factory() as session:
+            user = UserRecord(
+                email=clean_email,
+                display_name=clean_name,
+                password_hash=password_hash,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(user)
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+                return None
+            session.refresh(user)
+            return user
+
+    def get_user_by_email(self, email: str) -> Optional[UserRecord]:
+        """Normalize edilmiş e-posta adresine göre kullanıcıyı döndürür."""
+        clean_email = normalize_email(email)
+        if not clean_email:
+            return None
+        with self.session_factory() as session:
+            stmt = select(UserRecord).where(UserRecord.email == clean_email)
+            return session.scalars(stmt).first()
+
+    def get_user_by_id(self, user_id: int) -> Optional[UserRecord]:
+        """Kimlik numarasına göre kullanıcıyı döndürür."""
+        with self.session_factory() as session:
+            return session.get(UserRecord, user_id)
+
+    def create_session(
+        self,
+        user_id: int,
+        token_hash: str,
+        ttl_days: int = 30,
+    ) -> UserSessionRecord:
+        """Kullanıcı için yeni bir oturum kaydı oluşturur."""
+        now = datetime.now()
+        expires_at = now + timedelta(days=ttl_days)
+        with self.session_factory() as session:
+            record = UserSessionRecord(
+                token_hash=token_hash,
+                user_id=user_id,
+                created_at=now,
+                expires_at=expires_at,
+                last_used_at=now,
+            )
+            session.add(record)
+            session.commit()
+            session.refresh(record)
+            return record
+
+    def get_user_by_session_token_hash(self, token_hash: str) -> Optional[UserRecord]:
+        """
+        Geçerli (süresi dolmamış) oturum token özetine ait kullanıcıyı döndürür
+        ve last_used_at alanını günceller.
+        """
+        if not token_hash:
+            return None
+        now = datetime.now()
+        with self.session_factory() as session:
+            sess = session.get(UserSessionRecord, token_hash)
+            if sess is None or sess.expires_at <= now:
+                return None
+            user = session.get(UserRecord, sess.user_id)
+            if user is None:
+                return None
+            sess.last_used_at = now
+            session.commit()
+            session.refresh(user)
+            return user
+
+    def delete_session(self, token_hash: str) -> bool:
+        """Oturum token özetini siler; kayıt silindiyse True döndürür."""
+        if not token_hash:
+            return False
+        with self.session_factory() as session:
+            result = session.execute(
+                delete(UserSessionRecord).where(UserSessionRecord.token_hash == token_hash)
+            )
+            session.commit()
+            return bool(result.rowcount)
+
+    def get_user_state(self, user_id: int) -> Dict[str, Any]:
+        """Kullanıcının senkronize edilmiş durumunu normalize sözlük olarak döndürür."""
+        with self.session_factory() as session:
+            record = session.get(UserStateRecord, user_id)
+            return self._serialize_user_state_record(record)
+
+    def save_user_state(self, user_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Kullanıcının senkronize edilmiş durumunu verilen veriyle tamamen günceller."""
+        normalized = self._normalize_user_state_payload(payload)
+        now = datetime.now()
+        with self.session_factory() as session:
+            record = session.get(UserStateRecord, user_id)
+            if record is None:
+                record = UserStateRecord(
+                    user_id=user_id,
+                    saved_json=json.dumps(normalized["saved"], ensure_ascii=False),
+                    applied_json=json.dumps(normalized["applied"], ensure_ascii=False),
+                    notes_json=json.dumps(normalized["notes"], ensure_ascii=False),
+                    hidden_json=json.dumps(normalized["hidden"], ensure_ascii=False),
+                    filters_json=json.dumps(normalized["filters"], ensure_ascii=False),
+                    updated_at=now,
+                )
+                session.add(record)
+            else:
+                record.saved_json = json.dumps(normalized["saved"], ensure_ascii=False)
+                record.applied_json = json.dumps(normalized["applied"], ensure_ascii=False)
+                record.notes_json = json.dumps(normalized["notes"], ensure_ascii=False)
+                record.hidden_json = json.dumps(normalized["hidden"], ensure_ascii=False)
+                record.filters_json = json.dumps(normalized["filters"], ensure_ascii=False)
+                record.updated_at = now
+            session.commit()
+            session.refresh(record)
+            return self._serialize_user_state_record(record)
+
+    def merge_user_state(self, user_id: int, incoming: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Gelen cihaz durumunu mevcut bulut durumuyla veri kaybı olmadan birleştirir
+        ve tek işlemde kaydeder.
+        """
+        now = datetime.now()
+        with self.session_factory() as session:
+            record = session.get(UserStateRecord, user_id)
+            cloud = self._serialize_user_state_record(record)
+            merged = merge_user_sync_state(cloud, incoming)
+            normalized = self._normalize_user_state_payload(merged)
+            if record is None:
+                record = UserStateRecord(
+                    user_id=user_id,
+                    saved_json=json.dumps(normalized["saved"], ensure_ascii=False),
+                    applied_json=json.dumps(normalized["applied"], ensure_ascii=False),
+                    notes_json=json.dumps(normalized["notes"], ensure_ascii=False),
+                    hidden_json=json.dumps(normalized["hidden"], ensure_ascii=False),
+                    filters_json=json.dumps(normalized["filters"], ensure_ascii=False),
+                    updated_at=now,
+                )
+                session.add(record)
+            else:
+                record.saved_json = json.dumps(normalized["saved"], ensure_ascii=False)
+                record.applied_json = json.dumps(normalized["applied"], ensure_ascii=False)
+                record.notes_json = json.dumps(normalized["notes"], ensure_ascii=False)
+                record.hidden_json = json.dumps(normalized["hidden"], ensure_ascii=False)
+                record.filters_json = json.dumps(normalized["filters"], ensure_ascii=False)
+                record.updated_at = now
+            session.commit()
+            session.refresh(record)
+            return self._serialize_user_state_record(record)

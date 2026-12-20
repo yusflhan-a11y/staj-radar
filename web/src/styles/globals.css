@@ -1179,3 +1179,239 @@ html[data-theme="dark"] .badge--new {
     scroll-behavior: auto !important;
   }
 }
+
+/* Account button & Auth modal */
+.account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 170px;
+  transition:
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease),
+    color 150ms var(--ease);
+}
+
+.account-btn:hover {
+  background: var(--surface-alt);
+  border-color: var(--accent);
+}
+
+.account-btn--signed-in {
+  border-color: var(--line-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.account-btn__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-btn__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--muted);
+}
+
+.account-btn__dot--synced {
+  background: #10b981;
+}
+
+.account-btn__dot--syncing {
+  background: var(--accent);
+}
+
+.account-btn__dot--error {
+  background: var(--danger-ink);
+}
+
+.auth-modal-backdrop {
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.auth-modal {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 24px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-modal__title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.auth-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-modal__tabs {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.auth-modal__tabs .segmented-tab {
+  text-align: center;
+}
+
+.auth-modal__helper {
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.auth-modal__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.auth-modal__error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.auth-modal__submit {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.auth-modal__submit:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.auth-modal__profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+}
+
+.auth-modal__avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.auth-modal__profile-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.auth-modal__name {
+  font-weight: 600;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-modal__email {
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-modal__sync-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.auth-modal__sync-row--synced {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+
+.auth-modal__sync-row--error {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+
+.auth-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auth-spin {
+  animation: auth-spin 0.9s linear infinite;
+}
+
+@keyframes auth-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 520px) {
+  .account-btn {
+    padding: 0 10px;
+    max-width: 120px;
+  }
+  .account-btn__label {
+    font-size: 12.5px;
+  }
+}

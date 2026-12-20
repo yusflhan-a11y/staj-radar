@@ -8,6 +8,17 @@ import {
   getDefaultMobileApiUrl,
 } from "@/services/api";
 import {
+  AuthApiError,
+  fetchCurrentUser,
+  fetchSyncedState,
+  loginAccount,
+  logoutAccount,
+  mergeSyncedState,
+  pushSyncedState,
+  registerAccount,
+  type UserSyncPayload,
+} from "@/services/auth";
+import {
   countActiveFilters,
   createInitialFilters,
   filterAndSortPreviewJobs,
@@ -494,4 +505,215 @@ test("candidate_level filter options, active count, preview filtering, and fetch
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("auth service helpers handle register, login, bearer headers, and sync endpoints", async () => {
+  const requests: { url: string; method: string; headers: Record<string, string>; body?: unknown }[] = [];
+  const originalFetch = globalThis.fetch;
+
+  const mockUser = {
+    id: 7,
+    email: "ogrenci@example.com",
+    display_name: "Deniz Yılmaz",
+    created_at: "2026-12-20T10:00:00Z",
+  };
+  const mockAuthResp = { token: "tok_abc123", user: mockUser };
+  const sampleSyncPayload: UserSyncPayload = {
+    saved: {
+      "101": { job: SAMPLE_JOBS[0], status: "saved", savedAt: "2026-12-20T10:00:00Z" },
+    },
+    applied: {},
+    notes: { "101": "Mülakata hazırlan" },
+    hidden: { "102": true },
+    filters: { city: "İstanbul" },
+  };
+  const mockSyncResp = { ...sampleSyncPayload, updated_at: "2026-12-20T12:00:00Z" };
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    requests.push({ url, method, headers, body });
+
+    if (url.endsWith("/auth/register") || url.endsWith("/auth/login")) {
+      return new Response(JSON.stringify(mockAuthResp), {
+        status: url.endsWith("/auth/register") ? 201 : 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.endsWith("/auth/me")) {
+      return new Response(JSON.stringify(mockUser), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.endsWith("/auth/logout")) {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify(mockSyncResp), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const reg = await registerAccount("http://127.0.0.1:8000/", {
+      email: "  ogrenci@example.com  ",
+      password: "secretpassword",
+      display_name: "  Deniz Yılmaz  ",
+    });
+    assert.deepEqual(reg, mockAuthResp);
+    assert.equal(requests[0].url, "http://127.0.0.1:8000/auth/register");
+    assert.equal(requests[0].method, "POST");
+    assert.deepEqual(requests[0].body, {
+      email: "ogrenci@example.com",
+      password: "secretpassword",
+      display_name: "Deniz Yılmaz",
+    });
+
+    await registerAccount("http://127.0.0.1:8000", {
+      email: "ogrenci@example.com",
+      password: "secretpassword",
+      display_name: "   ",
+    });
+    assert.deepEqual(requests[1].body, {
+      email: "ogrenci@example.com",
+      password: "secretpassword",
+    });
+
+    const loggedIn = await loginAccount("http://127.0.0.1:8000", {
+      email: " ogrenci@example.com ",
+      password: "secretpassword",
+    });
+    assert.equal(loggedIn.token, "tok_abc123");
+    assert.equal(requests[2].url, "http://127.0.0.1:8000/auth/login");
+    assert.equal(requests[2].method, "POST");
+
+    const me = await fetchCurrentUser("http://127.0.0.1:8000", "tok_abc123");
+    assert.equal(me.email, "ogrenci@example.com");
+    assert.equal(requests[3].headers.Authorization, "Bearer tok_abc123");
+
+    const synced = await fetchSyncedState("http://127.0.0.1:8000", "tok_abc123");
+    assert.equal(synced.updated_at, "2026-12-20T12:00:00Z");
+    assert.equal(requests[4].method, "GET");
+    assert.equal(requests[4].headers.Authorization, "Bearer tok_abc123");
+
+    const pushed = await pushSyncedState(
+      "http://127.0.0.1:8000",
+      "tok_abc123",
+      sampleSyncPayload
+    );
+    assert.deepEqual(pushed.notes, { "101": "Mülakata hazırlan" });
+    assert.equal(requests[5].url, "http://127.0.0.1:8000/auth/sync");
+    assert.equal(requests[5].method, "PUT");
+    assert.equal(requests[5].headers.Authorization, "Bearer tok_abc123");
+    assert.deepEqual(requests[5].body, sampleSyncPayload);
+
+    const merged = await mergeSyncedState(
+      "http://127.0.0.1:8000",
+      "tok_abc123",
+      sampleSyncPayload
+    );
+    assert.deepEqual(merged.hidden, { "102": true });
+    assert.equal(requests[6].url, "http://127.0.0.1:8000/auth/sync/merge");
+    assert.equal(requests[6].method, "POST");
+    assert.equal(requests[6].headers.Authorization, "Bearer tok_abc123");
+    assert.deepEqual(requests[6].body, sampleSyncPayload);
+
+    const loggedOut = await logoutAccount("http://127.0.0.1:8000", "tok_abc123");
+    assert.deepEqual(loggedOut, { ok: true });
+    assert.equal(requests[7].url, "http://127.0.0.1:8000/auth/logout");
+    assert.equal(requests[7].method, "POST");
+    assert.equal(requests[7].headers.Authorization, "Bearer tok_abc123");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("auth service parses Turkish detail errors and exposes HTTP status on AuthApiError", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ detail: "E-posta veya şifre hatalı." }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      })) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        loginAccount("http://127.0.0.1:8000", {
+          email: "ogrenci@example.com",
+          password: "wrong",
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof AuthApiError);
+        assert.equal(err.status, 401);
+        assert.equal(err.message, "E-posta veya şifre hatalı.");
+        return true;
+      }
+    );
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ detail: [{ msg: "Geçerli bir e-posta adresi girin." }] }),
+        { status: 422, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        registerAccount("http://127.0.0.1:8000", {
+          email: "gecersiz",
+          password: "secretpassword",
+        }),
+      /Geçerli bir e-posta adresi girin\./
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("AuthContext, BookmarksContext, RootLayout, and Radar account sync wiring contracts", () => {
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+
+  const authCtxSrc = fs.readFileSync(
+    path.join(mobileRoot, "src/context/AuthContext.tsx"),
+    "utf8"
+  );
+  const layoutSrc = fs.readFileSync(path.join(mobileRoot, "app/_layout.tsx"), "utf8");
+  const bookmarksSrc = fs.readFileSync(
+    path.join(mobileRoot, "src/context/BookmarksContext.tsx"),
+    "utf8"
+  );
+  const radarSrc = fs.readFileSync(path.join(mobileRoot, "app/(tabs)/radar.tsx"), "utf8");
+
+  assert.ok(authCtxSrc.includes("staj-radar-auth-token"));
+  assert.ok(authCtxSrc.includes("fetchCurrentUser"));
+  assert.ok(authCtxSrc.includes("status === 401"));
+
+  const appConfigIdx = layoutSrc.indexOf("<AppConfigProvider>");
+  const authIdx = layoutSrc.indexOf("<AuthProvider>");
+  const bookmarksIdx = layoutSrc.indexOf("<BookmarksProvider>");
+  assert.ok(appConfigIdx >= 0 && authIdx > appConfigIdx && bookmarksIdx > authIdx);
+
+  assert.ok(bookmarksSrc.includes("fetchSyncedState"));
+  assert.ok(bookmarksSrc.includes("mergeSyncedState"));
+  assert.ok(bookmarksSrc.includes("pushSyncedState"));
+  assert.ok(bookmarksSrc.includes("syncNow"));
+  assert.ok(bookmarksSrc.includes("600"));
+
+  assert.ok(radarSrc.includes("Hesap ve Cihazlar Arası Eşitleme"));
+  assert.ok(radarSrc.includes("Giriş Yap"));
+  assert.ok(radarSrc.includes("Kayıt Ol"));
+  assert.ok(radarSrc.includes("Şimdi Eşitle"));
+  assert.ok(radarSrc.includes("Çıkış Yap"));
+  assert.ok(radarSrc.includes("Eşitleniyor..."));
+  assert.ok(radarSrc.includes("Eşitlendi"));
+  assert.ok(radarSrc.includes('keyboardType="email-address"'));
+  assert.ok(radarSrc.includes("secureTextEntry"));
 });

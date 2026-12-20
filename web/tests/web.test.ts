@@ -5,6 +5,17 @@ import test from "node:test";
 
 import { fetchFilters, fetchJobs, safeHttpUrl } from "../src/lib/api";
 import {
+  AuthApiError,
+  fetchCurrentUser,
+  fetchSyncedState,
+  loginAccount,
+  logoutAccount,
+  mergeSyncedState,
+  pushSyncedState,
+  registerAccount,
+  type UserSyncPayload,
+} from "../src/lib/auth";
+import {
   filterAndSortJobs,
   getJobPlatforms,
   getSortOptionsForTab,
@@ -486,4 +497,186 @@ test("filterAndSortJobs filters by candidateLevel cleanly", () => {
     [1]
   );
   assert.equal(filterAndSortJobs(sample, { candidateLevel: "" }).length, 4);
+});
+
+test("registerAccount and loginAccount send JSON payloads and parse AuthResponse", async () => {
+  const originalFetch = globalThis.fetch;
+  const captured: Array<{ url: string; method: string; body: string; headers: Headers }> = [];
+  const sampleAuth = {
+    token: "tok-123",
+    user: {
+      id: 7,
+      email: "deniz@itu.edu.tr",
+      display_name: "Deniz Yılmaz",
+      created_at: "2026-12-20T12:00:00Z",
+    },
+  };
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    captured.push({
+      url: String(input),
+      method: init?.method || "GET",
+      body: typeof init?.body === "string" ? init.body : "",
+      headers: new Headers(init?.headers),
+    });
+    const status = String(input).endsWith("/auth/register") ? 201 : 200;
+    return new Response(JSON.stringify(sampleAuth), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const reg = await registerAccount(
+      { email: "  deniz@itu.edu.tr  ", password: "secretpassword", display_name: "  Deniz Yılmaz  " },
+      "http://127.0.0.1:8000/"
+    );
+    assert.equal(reg.token, "tok-123");
+    assert.equal(reg.user.email, "deniz@itu.edu.tr");
+    assert.equal(captured[0].url, "http://127.0.0.1:8000/auth/register");
+    assert.equal(captured[0].method, "POST");
+    assert.equal(captured[0].headers.get("content-type"), "application/json");
+    assert.deepEqual(JSON.parse(captured[0].body), {
+      email: "deniz@itu.edu.tr",
+      password: "secretpassword",
+      display_name: "Deniz Yılmaz",
+    });
+
+    await registerAccount(
+      { email: "bos@itu.edu.tr", password: "secretpassword", display_name: "   " },
+      "http://127.0.0.1:8000"
+    );
+    assert.equal("display_name" in JSON.parse(captured[1].body), false);
+
+    const loggedIn = await loginAccount(
+      { email: "deniz@itu.edu.tr", password: "secretpassword" },
+      "http://127.0.0.1:8000"
+    );
+    assert.equal(loggedIn.token, "tok-123");
+    assert.equal(captured[2].url, "http://127.0.0.1:8000/auth/login");
+    assert.equal(captured[2].method, "POST");
+    assert.deepEqual(JSON.parse(captured[2].body), {
+      email: "deniz@itu.edu.tr",
+      password: "secretpassword",
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchSyncedState, pushSyncedState, and mergeSyncedState send Bearer auth and payloads", async () => {
+  const originalFetch = globalThis.fetch;
+  const captured: Array<{ url: string; method: string; auth: string | null; body: string }> = [];
+  const payload: UserSyncPayload = {
+    saved: {
+      "1": {
+        job: SAMPLE_JOBS[0],
+        status: "saved",
+        savedAt: "2026-12-20T10:00:00Z",
+      },
+    },
+    applied: {},
+    notes: { "1": "Mülakat öncesi Python çalış" },
+    hidden: { "2": true },
+    filters: {
+      department: "Bilgisayar & Yazılım",
+      city: "İstanbul",
+      includeNationwide: true,
+      sort: "newest",
+    },
+  };
+  const syncResp = { ...payload, updated_at: "2026-12-20T12:30:00Z" };
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    captured.push({
+      url: String(input),
+      method: init?.method || "GET",
+      auth: headers.get("authorization"),
+      body: typeof init?.body === "string" ? init.body : "",
+    });
+    const url = String(input);
+    if (url.endsWith("/auth/me")) {
+      return new Response(
+        JSON.stringify({
+          id: 7,
+          email: "deniz@itu.edu.tr",
+          display_name: "Deniz",
+          created_at: "2026-12-20T10:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (url.endsWith("/auth/logout")) {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify(syncResp), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const fetched = await fetchSyncedState("my-secret-token", "http://127.0.0.1:8000");
+    assert.equal(fetched.updated_at, "2026-12-20T12:30:00Z");
+    assert.equal(captured[0].url, "http://127.0.0.1:8000/auth/sync");
+    assert.equal(captured[0].method, "GET");
+    assert.equal(captured[0].auth, "Bearer my-secret-token");
+
+    const pushed = await pushSyncedState("my-secret-token", payload, "http://127.0.0.1:8000");
+    assert.equal(pushed.notes["1"], "Mülakat öncesi Python çalış");
+    assert.equal(captured[1].url, "http://127.0.0.1:8000/auth/sync");
+    assert.equal(captured[1].method, "PUT");
+    assert.equal(captured[1].auth, "Bearer my-secret-token");
+    assert.deepEqual(JSON.parse(captured[1].body), payload);
+
+    const merged = await mergeSyncedState("my-secret-token", payload, "http://127.0.0.1:8000");
+    assert.equal(merged.hidden["2"], true);
+    assert.equal(captured[2].url, "http://127.0.0.1:8000/auth/sync/merge");
+    assert.equal(captured[2].method, "POST");
+    assert.equal(captured[2].auth, "Bearer my-secret-token");
+    assert.deepEqual(JSON.parse(captured[2].body), payload);
+
+    const me = await fetchCurrentUser("my-secret-token", "http://127.0.0.1:8000");
+    assert.equal(me.email, "deniz@itu.edu.tr");
+    assert.equal(captured[3].url, "http://127.0.0.1:8000/auth/me");
+    assert.equal(captured[3].method, "GET");
+    assert.equal(captured[3].auth, "Bearer my-secret-token");
+
+    const logoutRes = await logoutAccount("my-secret-token", "http://127.0.0.1:8000");
+    assert.equal(logoutRes.ok, true);
+    assert.equal(captured[4].url, "http://127.0.0.1:8000/auth/logout");
+    assert.equal(captured[4].method, "POST");
+    assert.equal(captured[4].auth, "Bearer my-secret-token");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("auth helpers parse Turkish backend error detail and preserve HTTP status", async () => {
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () => {
+    return new Response(
+      JSON.stringify({ detail: "E-posta veya şifre hatalı." }),
+      { status: 401, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => loginAccount({ email: "x@y.com", password: "wrongpassword" }, "http://127.0.0.1:8000"),
+      (err: unknown) => {
+        assert.ok(err instanceof AuthApiError);
+        assert.equal(err.status, 401);
+        assert.equal(err.message, "E-posta veya şifre hatalı.");
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

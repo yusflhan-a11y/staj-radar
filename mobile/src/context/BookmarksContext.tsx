@@ -9,7 +9,16 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useAppConfig } from "@/context/AppConfigContext";
+import { useAuth } from "@/context/AuthContext";
 import { fetchJobDetail } from "@/services/api";
+import {
+  fetchSyncedState,
+  mergeSyncedState,
+  pushSyncedState,
+  UserSyncPayload,
+  UserSyncResponse,
+} from "@/services/auth";
 import { ApplicationStatus, JobSummary, SavedJobEntry } from "@/types/job";
 
 interface BookmarksContextValue {
@@ -29,16 +38,83 @@ interface BookmarksContextValue {
   clearHiddenJobs: () => void;
   refreshSavedJobs: (apiUrl: string) => Promise<void>;
   refreshAppliedJobs: (apiUrl: string) => Promise<void>;
+  syncNow: () => Promise<void>;
 }
 
 const STORAGE_KEY = "staj-radar-mobile-bookmarks";
 const APPLIED_STORAGE_KEY = "staj-radar-mobile-applied";
 const NOTES_STORAGE_KEY = "staj-radar-mobile-notes";
 const HIDDEN_STORAGE_KEY = "staj-radar-mobile-hidden";
+const SYNC_DEBOUNCE_MS = 600;
+
+function toStringKeyMap<T>(map: Record<number, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(map)) {
+    out[String(key)] = value;
+  }
+  return out;
+}
+
+function toNumberKeyMap<T>(map: Record<string, T> | null | undefined): Record<number, T> {
+  const out: Record<number, T> = {};
+  if (!map || typeof map !== "object") return out;
+  for (const [key, value] of Object.entries(map)) {
+    const id = Number(key);
+    if (Number.isFinite(id)) {
+      out[id] = value;
+    }
+  }
+  return out;
+}
+
+function sortObjectKeys<T>(map: Record<number, T>): Record<string, T> {
+  const out: Record<string, T> = {};
+  const keys = Object.keys(map).sort((a, b) => Number(a) - Number(b));
+  for (const key of keys) {
+    out[key] = map[Number(key)];
+  }
+  return out;
+}
+
+function serializeSyncMaps(
+  saved: Record<number, SavedJobEntry>,
+  applied: Record<number, SavedJobEntry>,
+  notes: Record<number, string>,
+  hidden: Record<number, true>
+): string {
+  return JSON.stringify({
+    saved: sortObjectKeys(saved),
+    applied: sortObjectKeys(applied),
+    notes: sortObjectKeys(notes),
+    hidden: sortObjectKeys(hidden),
+  });
+}
+
+function hasLocalSyncData(
+  saved: Record<number, SavedJobEntry>,
+  applied: Record<number, SavedJobEntry>,
+  notes: Record<number, string>,
+  hidden: Record<number, true>
+): boolean {
+  return (
+    Object.keys(saved).length > 0 ||
+    Object.keys(applied).length > 0 ||
+    Object.keys(notes).length > 0 ||
+    Object.keys(hidden).length > 0
+  );
+}
 
 const BookmarksContext = createContext<BookmarksContextValue | null>(null);
 
 export function BookmarksProvider({ children }: { children: React.ReactNode }) {
+  const { apiUrl } = useAppConfig();
+  const apiUrlRef = useRef(apiUrl);
+  apiUrlRef.current = apiUrl;
+
+  const { token, loading: authLoading, setSyncState } = useAuth();
+  const tokenRef = useRef<string | null>(token);
+  tokenRef.current = token;
+
   const [savedMap, setSavedMap] = useState<Record<number, SavedJobEntry>>({});
   const savedMapRef = useRef<Record<number, SavedJobEntry>>({});
   savedMapRef.current = savedMap;
@@ -55,66 +131,87 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
   const hiddenMapRef = useRef<Record<number, true>>({});
   hiddenMapRef.current = hiddenMap;
 
+  const [localHydrated, setLocalHydrated] = useState(false);
+  const lastServerFiltersRef = useRef<Record<string, unknown>>({});
+  const prevTokenRef = useRef<string | null | undefined>(undefined);
+  const initialSyncDoneRef = useRef(false);
+  const lastSyncedSnapshotRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     Promise.all([
       AsyncStorage.getItem(STORAGE_KEY).catch(() => null),
       AsyncStorage.getItem(APPLIED_STORAGE_KEY).catch(() => null),
       AsyncStorage.getItem(NOTES_STORAGE_KEY).catch(() => null),
       AsyncStorage.getItem(HIDDEN_STORAGE_KEY).catch(() => null),
-    ]).then(([rawSaved, rawApplied, rawNotes, rawHidden]) => {
-      let parsedSaved: Record<number, SavedJobEntry> = {};
-      if (rawSaved) {
-        try {
-          parsedSaved = JSON.parse(rawSaved) as Record<number, SavedJobEntry>;
-          setSavedMap(parsedSaved);
-        } catch {
-          // Ignore malformed cache
-        }
-      }
-
-      if (rawApplied) {
-        try {
-          setAppliedMap(JSON.parse(rawApplied) as Record<number, SavedJobEntry>);
-        } catch {
-          // Ignore malformed cache
-        }
-      } else {
-        const seeded: Record<number, SavedJobEntry> = {};
-        for (const [key, entry] of Object.entries(parsedSaved)) {
-          if (entry.status === "applied" || entry.status === "interview") {
-            seeded[Number(key)] = entry;
+    ])
+      .then(([rawSaved, rawApplied, rawNotes, rawHidden]) => {
+        let parsedSaved: Record<number, SavedJobEntry> = {};
+        if (rawSaved) {
+          try {
+            parsedSaved = JSON.parse(rawSaved) as Record<number, SavedJobEntry>;
+            savedMapRef.current = parsedSaved;
+            setSavedMap(parsedSaved);
+          } catch {
+            // Ignore malformed cache
           }
         }
-        if (Object.keys(seeded).length > 0) {
-          setAppliedMap(seeded);
-          AsyncStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(seeded)).catch(() => {});
-        }
-      }
 
-      if (rawNotes) {
-        try {
-          setNotesMap(JSON.parse(rawNotes) as Record<number, string>);
-        } catch {
-          // Ignore malformed cache
+        if (rawApplied) {
+          try {
+            const parsedApplied = JSON.parse(rawApplied) as Record<number, SavedJobEntry>;
+            appliedMapRef.current = parsedApplied;
+            setAppliedMap(parsedApplied);
+          } catch {
+            // Ignore malformed cache
+          }
+        } else {
+          const seeded: Record<number, SavedJobEntry> = {};
+          for (const [key, entry] of Object.entries(parsedSaved)) {
+            if (entry.status === "applied" || entry.status === "interview") {
+              seeded[Number(key)] = entry;
+            }
+          }
+          if (Object.keys(seeded).length > 0) {
+            appliedMapRef.current = seeded;
+            setAppliedMap(seeded);
+            AsyncStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(seeded)).catch(() => {});
+          }
         }
-      }
 
-      if (rawHidden) {
-        try {
-          setHiddenMap(JSON.parse(rawHidden) as Record<number, true>);
-        } catch {
-          // Ignore malformed cache
+        if (rawNotes) {
+          try {
+            const parsedNotes = JSON.parse(rawNotes) as Record<number, string>;
+            notesMapRef.current = parsedNotes;
+            setNotesMap(parsedNotes);
+          } catch {
+            // Ignore malformed cache
+          }
         }
-      }
-    });
+
+        if (rawHidden) {
+          try {
+            const parsedHidden = JSON.parse(rawHidden) as Record<number, true>;
+            hiddenMapRef.current = parsedHidden;
+            setHiddenMap(parsedHidden);
+          } catch {
+            // Ignore malformed cache
+          }
+        }
+      })
+      .finally(() => {
+        setLocalHydrated(true);
+      });
   }, []);
 
   const persist = useCallback((next: Record<number, SavedJobEntry>) => {
+    savedMapRef.current = next;
     setSavedMap(next);
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
   const persistApplied = useCallback((next: Record<number, SavedJobEntry>) => {
+    appliedMapRef.current = next;
     setAppliedMap(next);
     AsyncStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
@@ -327,6 +424,208 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
     [refreshMapFromApi]
   );
 
+  const buildSyncPayload = useCallback((): UserSyncPayload => {
+    return {
+      saved: toStringKeyMap(savedMapRef.current),
+      applied: toStringKeyMap(appliedMapRef.current),
+      notes: toStringKeyMap(notesMapRef.current),
+      hidden: toStringKeyMap(hiddenMapRef.current),
+      filters: lastServerFiltersRef.current,
+    };
+  }, []);
+
+  const applySyncedState = useCallback((res: UserSyncResponse) => {
+    const nextSaved = toNumberKeyMap(res.saved);
+    const nextApplied = toNumberKeyMap(res.applied);
+    const nextNotes = toNumberKeyMap(res.notes);
+    const nextHidden = toNumberKeyMap(res.hidden);
+
+    lastServerFiltersRef.current =
+      res.filters && typeof res.filters === "object" ? res.filters : {};
+    lastSyncedSnapshotRef.current = serializeSyncMaps(
+      nextSaved,
+      nextApplied,
+      nextNotes,
+      nextHidden
+    );
+
+    savedMapRef.current = nextSaved;
+    appliedMapRef.current = nextApplied;
+    notesMapRef.current = nextNotes;
+    hiddenMapRef.current = nextHidden;
+
+    setSavedMap(nextSaved);
+    setAppliedMap(nextApplied);
+    setNotesMap(nextNotes);
+    setHiddenMap(nextHidden);
+
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextSaved)).catch(() => {});
+    AsyncStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(nextApplied)).catch(() => {});
+    AsyncStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(nextNotes)).catch(() => {});
+    AsyncStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify(nextHidden)).catch(() => {});
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    const activeToken = tokenRef.current;
+    if (!activeToken) return;
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+
+    setSyncState({ syncing: true, error: null });
+    try {
+      const merged = await mergeSyncedState(
+        apiUrlRef.current,
+        activeToken,
+        buildSyncPayload()
+      );
+      if (tokenRef.current !== activeToken) return;
+      applySyncedState(merged);
+      initialSyncDoneRef.current = true;
+      setSyncState({
+        syncing: false,
+        lastSyncedAt: merged.updated_at ?? new Date().toISOString(),
+        error: null,
+      });
+    } catch (err) {
+      if (tokenRef.current !== activeToken) return;
+      setSyncState({
+        syncing: false,
+        error:
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : "Eşitleme başarısız oldu.",
+      });
+    }
+  }, [applySyncedState, buildSyncPayload, setSyncState]);
+
+  // Initial boot hydration & login/register transition merge
+  useEffect(() => {
+    if (authLoading || !localHydrated) return;
+
+    const prevToken = prevTokenRef.current;
+    if (prevToken === token) return;
+    prevTokenRef.current = token;
+
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+
+    if (!token) {
+      initialSyncDoneRef.current = false;
+      lastSyncedSnapshotRef.current = null;
+      return;
+    }
+
+    const activeToken = token;
+    const isInitialBoot = prevToken === undefined;
+    initialSyncDoneRef.current = false;
+    setSyncState({ syncing: true, error: null });
+
+    const runSync = async () => {
+      try {
+        const shouldMerge =
+          !isInitialBoot ||
+          hasLocalSyncData(
+            savedMapRef.current,
+            appliedMapRef.current,
+            notesMapRef.current,
+            hiddenMapRef.current
+          );
+        const res = shouldMerge
+          ? await mergeSyncedState(apiUrlRef.current, activeToken, buildSyncPayload())
+          : await fetchSyncedState(apiUrlRef.current, activeToken);
+
+        if (tokenRef.current !== activeToken) return;
+        applySyncedState(res);
+        initialSyncDoneRef.current = true;
+        setSyncState({
+          syncing: false,
+          lastSyncedAt: res.updated_at ?? new Date().toISOString(),
+          error: null,
+        });
+      } catch (err) {
+        if (tokenRef.current !== activeToken) return;
+        setSyncState({
+          syncing: false,
+          error:
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : "Eşitleme başarısız oldu.",
+        });
+      }
+    };
+
+    runSync();
+  }, [authLoading, localHydrated, token, applySyncedState, buildSyncPayload, setSyncState]);
+
+  // Debounced cloud push on local changes
+  useEffect(() => {
+    if (!token || authLoading || !localHydrated || !initialSyncDoneRef.current) {
+      return;
+    }
+
+    const snapshot = serializeSyncMaps(savedMap, appliedMap, notesMap, hiddenMap);
+    if (snapshot === lastSyncedSnapshotRef.current) {
+      return;
+    }
+
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+
+    const activeToken = token;
+    const payload = buildSyncPayload();
+    syncTimerRef.current = setTimeout(async () => {
+      syncTimerRef.current = null;
+      if (tokenRef.current !== activeToken) return;
+      setSyncState({ syncing: true, error: null });
+      try {
+        const res = await pushSyncedState(apiUrlRef.current, activeToken, payload);
+        if (tokenRef.current !== activeToken) return;
+        lastServerFiltersRef.current =
+          res.filters && typeof res.filters === "object"
+            ? res.filters
+            : lastServerFiltersRef.current;
+        lastSyncedSnapshotRef.current = snapshot;
+        setSyncState({
+          syncing: false,
+          lastSyncedAt: res.updated_at ?? new Date().toISOString(),
+          error: null,
+        });
+      } catch (err) {
+        if (tokenRef.current !== activeToken) return;
+        setSyncState({
+          syncing: false,
+          error:
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : "Eşitleme başarısız oldu.",
+        });
+      }
+    }, SYNC_DEBOUNCE_MS);
+  }, [
+    savedMap,
+    appliedMap,
+    notesMap,
+    hiddenMap,
+    token,
+    authLoading,
+    localHydrated,
+    buildSyncPayload,
+    setSyncState,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, []);
+
   const savedList = useMemo(
     () =>
       Object.values(savedMap).sort(
@@ -361,6 +660,7 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
       clearHiddenJobs,
       refreshSavedJobs,
       refreshAppliedJobs,
+      syncNow,
     }),
     [
       savedMap,
@@ -379,6 +679,7 @@ export function BookmarksProvider({ children }: { children: React.ReactNode }) {
       clearHiddenJobs,
       refreshSavedJobs,
       refreshAppliedJobs,
+      syncNow,
     ]
   );
 

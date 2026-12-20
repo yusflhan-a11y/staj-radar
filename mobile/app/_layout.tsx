@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import React from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppConfigProvider } from "@/context/AppConfigContext";
+import { AuthProvider } from "@/context/AuthContext";
 import { BookmarksProvider } from "@/context/BookmarksContext";
 import { NotificationsProvider } from "@/context/NotificationsContext";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
@@ -38,11 +39,13 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AppConfigProvider>
-          <BookmarksProvider>
-            <NotificationsProvider>
-              <RootNavigator />
-            </NotificationsProvider>
-          </BookmarksProvider>
+          <AuthProvider>
+            <BookmarksProvider>
+              <NotificationsProvider>
+                <RootNavigator />
+              </NotificationsProvider>
+            </BookmarksProvider>
+          </AuthProvider>
         </AppConfigProvider>
       </ThemeProvider>
     </SafeAreaProvider>

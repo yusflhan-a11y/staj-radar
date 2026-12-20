@@ -30,6 +30,12 @@ export const JOB_TYPES = [
   "Proje Bazlı",
 ];
 
+export const CANDIDATE_LEVELS = [
+  "Stajyer",
+  "Mezun / Çalışan",
+  "Genç Yetenek / Program",
+];
+
 export const ACTIVE_SORT_OPTIONS = [
   "newest",
   "deadline_asc",
@@ -54,6 +60,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara",
     work_model: "Ofiste",
     job_type: "Management Trainee",
+    candidate_level: "Genç Yetenek / Program",
     short_summary: "Savunma ve ileri mühendislik projelerinde son sınıf ve yeni mezunlara özel gelişim programı.",
     full_description:
       "ASELSAN bünyesinde yazılım, elektronik tasarım ve sistem mühendisliği ekiplerinde gerçek projelere katılabileceğin aday mühendislik programı.",
@@ -76,6 +83,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara, İstanbul, Kocaeli",
     work_model: "Hibrit",
     job_type: "Yarı Zamanlı",
+    candidate_level: "Stajyer",
     short_summary: "Endüstriyel yazılım ve bulut tabanlı otomasyon ekiplerinde dönem içi yarı zamanlı öğrenci pozisyonu.",
     full_description:
       "Siemens Türkiye Ar-Ge ve yazılım birimlerinde Python, TypeScript ve bulut servisleri üzerine çalışan ürün ekiplerine destek verecek öğrenciler arıyoruz.",
@@ -98,6 +106,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Tüm Türkiye",
     work_model: "Hibrit / Ofiste / Uzaktan",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Finansal raporlama, mali analiz ve kiralama operasyonlarında görev alacak uzun dönem stajyer.",
     full_description:
       "Burgan Bank Finansal Kiralama ekibinde bilanço ve finansal raporlama süreçlerini deneyimlemek isteyen İİBF öğrencileri başvurabilir.",
@@ -120,6 +129,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Tüm Türkiye",
     work_model: "Uzaktan",
     job_type: "Gönüllü",
+    candidate_level: "Genç Yetenek / Program",
     short_summary: "Üretim, dijital dönüşüm ve tedarik zinciri süreçlerini tanıtan çevrimiçi kış dönemi gelişim programı.",
     full_description:
       "Norm Holding yöneticileri ile 4 haftalık çevrimiçi vaka çalışmaları ve fabrika süreç simülasyonları.",
@@ -142,6 +152,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara",
     work_model: "Ofiste",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Sözleşme inceleme ve kişisel verilerin korunması mevzuatı alanında staj.",
     full_description:
       "Hukuk fakültesi 3. ve 4. sınıf öğrencilerine yönelik şirketler hukuku ve KVKK uyum projeleri stajı.",
@@ -205,5 +216,6 @@ export const SAMPLE_FILTER_OPTIONS: FilterOptionsResponse = {
   cities: CITIES,
   work_models: WORK_MODELS,
   job_types: JOB_TYPES,
+  candidate_levels: CANDIDATE_LEVELS,
   sort_options: [...ACTIVE_SORT_OPTIONS],
 };

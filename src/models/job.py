@@ -21,6 +21,10 @@ class RawJobListing(BaseModel):
     )
     work_model: Optional[str] = Field(None, description="Uzaktan / Hibrit / Ofiste")
     job_type: Optional[str] = Field(None, description="İlan türü ve tecrübe seviyesi (Staj, Yeni Mezun vb.)")
+    candidate_level: Optional[str] = Field(
+        None,
+        description="Aday seviyesi (Stajyer, Mezun / Çalışan, Genç Yetenek / Program)",
+    )
 
     # 3. Özet, Tam Açıklama ve Tarihler
     short_summary: Optional[str] = Field(None, description="Spesifik 1-2 cümlelik kısa özet")

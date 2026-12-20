@@ -54,6 +54,12 @@ export function JobCard({
   const facts = [job.location, job.work_model, job.job_type].filter(
     (v) => Boolean(v) && v !== "Bilinmiyor"
   );
+  const candidateLevel =
+    job.candidate_level &&
+    job.candidate_level !== "Bilinmiyor" &&
+    job.candidate_level !== job.job_type
+      ? job.candidate_level
+      : null;
   const remaining = job.is_active ? daysRemaining(job.application_deadline) : null;
   const isUrgent = remaining !== null && remaining >= 0 && remaining <= 3;
   const effectiveStatus = savedStatus ?? (isApplied ? "applied" : undefined);
@@ -171,6 +177,20 @@ export function JobCard({
         {departmentLabel && (
           <View style={[styles.badge, { backgroundColor: colors.accentSoft }]}>
             <Text style={[styles.badgeText, { color: colors.accent }]}>{departmentLabel}</Text>
+          </View>
+        )}
+        {candidateLevel && (
+          <View
+            style={[
+              styles.badge,
+              {
+                backgroundColor: colors.surfaceAlt,
+                borderWidth: 1,
+                borderColor: colors.line,
+              },
+            ]}
+          >
+            <Text style={[styles.badgeText, { color: colors.ink }]}>{candidateLevel}</Text>
           </View>
         )}
         {effectiveStatus && (

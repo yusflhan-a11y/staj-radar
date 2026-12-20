@@ -53,6 +53,7 @@ export interface FetchJobsArgs {
   includeNationwide?: boolean;
   workModel?: string;
   jobType?: string;
+  candidate_level?: string;
   platform?: string;
   sort?: string;
   days?: number;
@@ -68,6 +69,9 @@ export async function fetchJobs(args: FetchJobsArgs): Promise<PaginatedJobsRespo
   params.set("include_nationwide", String(args.includeNationwide ?? true));
   if (args.workModel) params.set("work_model", args.workModel);
   if (args.jobType) params.set("job_type", args.jobType);
+  if (args.candidate_level?.trim()) {
+    params.set("candidate_level", args.candidate_level.trim());
+  }
   if (args.platform) params.set("platform", args.platform);
   if (args.sort) params.set("sort", args.sort);
   if (args.tab === "expired" && typeof args.days === "number") {

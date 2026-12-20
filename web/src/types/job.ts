@@ -12,6 +12,7 @@ export interface JobSummary {
   location: string | null;
   work_model: string | null;
   job_type: string | null;
+  candidate_level?: string | null;
   short_summary: string | null;
   published_at: string | null;
   application_deadline: string | null;
@@ -66,6 +67,7 @@ export interface FilterOptionsResponse {
   cities: string[];
   work_models: string[];
   job_types: string[];
+  candidate_levels?: string[];
   sort_options: string[];
 }
 

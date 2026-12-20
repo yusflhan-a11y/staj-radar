@@ -14,6 +14,7 @@ import {
   mapSortForTab,
 } from "@/services/filters";
 import {
+  CANDIDATE_LEVELS,
   SAMPLE_CATEGORIES,
   SAMPLE_FILTER_OPTIONS,
   SAMPLE_HEALTH,
@@ -83,6 +84,7 @@ test("fetchJobs serializes platform, sort, and days properly for active and expi
       includeNationwide: false,
       workModel: "Hibrit",
       jobType: "Stajyer",
+      candidate_level: "Stajyer",
       platform: "Toptalent",
       sort: "deadline_asc",
       days: 7,
@@ -94,6 +96,7 @@ test("fetchJobs serializes platform, sort, and days properly for active and expi
     const activeUrl = new URL(calls[0]);
     assert.equal(activeUrl.pathname, "/jobs");
     assert.equal(activeUrl.searchParams.get("platform"), "Toptalent");
+    assert.equal(activeUrl.searchParams.get("candidate_level"), "Stajyer");
     assert.equal(activeUrl.searchParams.get("sort"), "deadline_asc");
     assert.equal(activeUrl.searchParams.get("days"), null);
     assert.equal(activeUrl.searchParams.get("include_nationwide"), "false");
@@ -102,6 +105,7 @@ test("fetchJobs serializes platform, sort, and days properly for active and expi
     await fetchJobs({
       baseUrl: "http://127.0.0.1:8000",
       tab: "expired",
+      candidate_level: "Genç Yetenek / Program",
       platform: "Youthall",
       sort: "expired_desc",
       days: 14,
@@ -109,6 +113,7 @@ test("fetchJobs serializes platform, sort, and days properly for active and expi
 
     const expiredUrl = new URL(calls[1]);
     assert.equal(expiredUrl.pathname, "/jobs/expired");
+    assert.equal(expiredUrl.searchParams.get("candidate_level"), "Genç Yetenek / Program");
     assert.equal(expiredUrl.searchParams.get("platform"), "Youthall");
     assert.equal(expiredUrl.searchParams.get("sort"), "expired_desc");
     assert.equal(expiredUrl.searchParams.get("days"), "14");
@@ -400,4 +405,93 @@ test("mobile detail screen falls back to cached saved or applied job when fetch 
   const detailSrc = fs.readFileSync(path.join(mobileRoot, "app/job/[id].tsx"), "utf8");
   assert.ok(detailSrc.includes("savedMapRef.current[jobId]?.job"));
   assert.ok(detailSrc.includes("appliedMapRef.current[jobId]?.job"));
+});
+
+test("candidate_level filter options, active count, preview filtering, and fetchJobs omission", async () => {
+  assert.deepEqual(CANDIDATE_LEVELS, [
+    "Stajyer",
+    "Mezun / Çalışan",
+    "Genç Yetenek / Program",
+  ]);
+  assert.deepEqual(SAMPLE_FILTER_OPTIONS.candidate_levels, CANDIDATE_LEVELS);
+  for (const job of SAMPLE_JOBS) {
+    assert.ok(
+      job.candidate_level && CANDIDATE_LEVELS.includes(job.candidate_level),
+      `Missing/invalid candidate_level on sample job ${job.id}`
+    );
+  }
+
+  const base = createInitialFilters("active");
+  assert.equal(base.candidateLevel, "");
+  assert.equal(countActiveFilters(base, "active"), 0);
+  assert.equal(
+    countActiveFilters({ ...base, candidateLevel: "Stajyer" }, "active"),
+    1
+  );
+  assert.equal(
+    countActiveFilters(
+      { ...base, candidateLevel: "Genç Yetenek / Program", platform: "Youthall" },
+      "active"
+    ),
+    2
+  );
+
+  const internJobs = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...base, candidateLevel: "Stajyer" },
+    "active",
+    ""
+  );
+  assert.deepEqual(
+    internJobs.map((j) => j.id).sort((a, b) => a - b),
+    [102, 103]
+  );
+
+  const talentProgramJobs = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...base, candidateLevel: "Genç Yetenek / Program" },
+    "active",
+    ""
+  );
+  assert.deepEqual(
+    talentProgramJobs.map((j) => j.id).sort((a, b) => a - b),
+    [101, 104]
+  );
+
+  const graduateJobs = filterAndSortPreviewJobs(
+    SAMPLE_JOBS,
+    { ...base, candidateLevel: "Mezun / Çalışan" },
+    "active",
+    ""
+  );
+  assert.equal(graduateJobs.length, 0);
+
+  const calls: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(
+      JSON.stringify({
+        total: 0,
+        page: 1,
+        limit: 20,
+        total_pages: 0,
+        has_next: false,
+        items: [],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    await fetchJobs({
+      baseUrl: "http://127.0.0.1:8000",
+      tab: "active",
+      candidate_level: "   ",
+    });
+    const url = new URL(calls[0]);
+    assert.equal(url.searchParams.get("candidate_level"), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

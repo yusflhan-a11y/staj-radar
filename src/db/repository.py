@@ -16,6 +16,11 @@ from src.pipeline.deduplicator import (
     build_dedup_key,
     normalize_company_name,
 )
+from src.pipeline.university_filter import (
+    CANDIDATE_LEVEL_ORDER,
+    classify_candidate_level,
+    is_university_level_job,
+)
 
 _PLACEHOLDER_VALUES = {"bilinmiyor", "belirtilmemiş"}
 
@@ -318,6 +323,7 @@ class JobRepository:
         all_locations_str: Optional[str],
         work_model: Optional[str],
         job_type: Optional[str],
+        candidate_level: Optional[str] = None,
         short_summary: Optional[str],
         full_description: Optional[str],
         published_at: Optional[str],
@@ -348,6 +354,7 @@ class JobRepository:
         record.company_logo_url = record.company_logo_url or logo_str if is_cross_platform else (logo_str or record.company_logo_url)
         record.work_model = _prefer_richer(work_model, record.work_model)
         record.job_type = _prefer_richer(job_type, record.job_type)
+        record.candidate_level = _prefer_richer(candidate_level, record.candidate_level)
         record.full_description = _prefer_richer(full_description, record.full_description)
         record.published_at = _prefer_richer(published_at, record.published_at)
         record.source_department = _prefer_richer(source_department, record.source_department)
@@ -622,6 +629,7 @@ class JobRepository:
                         all_locations_str=all_locations_str,
                         work_model=job.work_model,
                         job_type=job.job_type,
+                        candidate_level=job.candidate_level or classify_candidate_level(job),
                         short_summary=job.short_summary,
                         full_description=job.full_description,
                         published_at=job.published_at,
@@ -654,6 +662,7 @@ class JobRepository:
                         all_locations=all_locations_str,
                         work_model=job.work_model,
                         job_type=job.job_type,
+                        candidate_level=job.candidate_level or classify_candidate_level(job),
                         short_summary=job.short_summary,
                         full_description=job.full_description,
                         published_at=job.published_at,
@@ -773,6 +782,7 @@ class JobRepository:
                         all_locations_str=rec.all_locations,
                         work_model=rec.work_model,
                         job_type=rec.job_type,
+                        candidate_level=rec.candidate_level,
                         short_summary=rec.short_summary,
                         full_description=rec.full_description,
                         published_at=rec.published_at,
@@ -1048,6 +1058,7 @@ class JobRepository:
         include_nationwide: bool = True,
         work_model: Optional[str] = None,
         job_type: Optional[str] = None,
+        candidate_level: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
     ):
@@ -1093,6 +1104,11 @@ class JobRepository:
             stmt = stmt.where(
                 or_(*[func.coalesce(JobRecord.job_type, "").contains(v) for v in variants])
             )
+
+        if candidate_level:
+            clean_level = candidate_level.strip()
+            if clean_level:
+                stmt = stmt.where(JobRecord.candidate_level == clean_level)
 
         if search:
             variants = _turkish_case_variants(search)
@@ -1146,6 +1162,7 @@ class JobRepository:
         include_nationwide: bool = True,
         work_model: Optional[str] = None,
         job_type: Optional[str] = None,
+        candidate_level: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         active_only: bool = True,
@@ -1172,6 +1189,7 @@ class JobRepository:
                 include_nationwide=include_nationwide,
                 work_model=work_model,
                 job_type=job_type,
+                candidate_level=candidate_level,
                 search=search,
                 source_platform=source_platform,
             )
@@ -1190,6 +1208,7 @@ class JobRepository:
         include_nationwide: bool = True,
         work_model: Optional[str] = None,
         job_type: Optional[str] = None,
+        candidate_level: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         active_only: bool = True,
@@ -1204,6 +1223,7 @@ class JobRepository:
             include_nationwide=include_nationwide,
             work_model=work_model,
             job_type=job_type,
+            candidate_level=candidate_level,
             search=search,
             source_platform=source_platform,
             active_only=active_only,
@@ -1221,6 +1241,7 @@ class JobRepository:
         include_nationwide: bool = True,
         work_model: Optional[str] = None,
         job_type: Optional[str] = None,
+        candidate_level: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         sort: str = "expired_desc",
@@ -1248,6 +1269,7 @@ class JobRepository:
                 include_nationwide=include_nationwide,
                 work_model=work_model,
                 job_type=job_type,
+                candidate_level=candidate_level,
                 search=search,
                 source_platform=source_platform,
             )
@@ -1267,6 +1289,7 @@ class JobRepository:
         include_nationwide: bool = True,
         work_model: Optional[str] = None,
         job_type: Optional[str] = None,
+        candidate_level: Optional[str] = None,
         search: Optional[str] = None,
         source_platform: Optional[str] = None,
         sort: str = "expired_desc",
@@ -1282,6 +1305,7 @@ class JobRepository:
             include_nationwide=include_nationwide,
             work_model=work_model,
             job_type=job_type,
+            candidate_level=candidate_level,
             search=search,
             source_platform=source_platform,
             sort=sort,
@@ -1344,6 +1368,7 @@ class JobRepository:
                 JobRecord.all_locations,
                 JobRecord.work_model,
                 JobRecord.job_type,
+                JobRecord.candidate_level,
             )
             if active_only:
                 stmt = stmt.where(JobRecord.is_active.is_(True))
@@ -1353,8 +1378,9 @@ class JobRepository:
         cities_set: Set[str] = set()
         work_models_set: Set[str] = set()
         job_types_set: Set[str] = set()
+        candidate_levels_set: Set[str] = set()
 
-        for primary_platform, alt_raw, loc, all_loc, wm, jt in rows:
+        for primary_platform, alt_raw, loc, all_loc, wm, jt, cl in rows:
             platforms_for_job: Set[str] = set()
             if primary_platform:
                 platforms_for_job.add(primary_platform.strip())
@@ -1387,13 +1413,58 @@ class JobRepository:
                 if cleaned and _turkish_lower(cleaned) not in _PLACEHOLDER_VALUES:
                     job_types_set.add(cleaned)
 
+            if _has_real_value(cl):
+                cleaned = str(cl).strip()
+                if cleaned and _turkish_lower(cleaned) not in _PLACEHOLDER_VALUES:
+                    candidate_levels_set.add(cleaned)
+
+        ordered_levels = [lvl for lvl in CANDIDATE_LEVEL_ORDER if lvl in candidate_levels_set]
+        extra_levels = sorted(
+            (lvl for lvl in candidate_levels_set if lvl not in CANDIDATE_LEVEL_ORDER),
+            key=_turkish_lower,
+        )
+
         return {
             "platforms": platform_counts.most_common(),
             "cities": sorted(cities_set, key=_turkish_lower),
             "work_models": sorted(work_models_set, key=_turkish_lower),
             "job_types": sorted(job_types_set, key=_turkish_lower),
+            "candidate_levels": ordered_levels + extra_levels,
             "sort_options": list(ACTIVE_SORT_OPTIONS),
         }
+
+    def prune_non_university_and_backfill_levels(self) -> Tuple[int, int]:
+        """
+        Veritabanındaki tüm ilanları denetler:
+        - is_university_level_job(rec) kontrolünden geçemeyen satırları siler.
+        - Kalan tüm satırlarda candidate_level alanını classify_candidate_level(rec) ile günceller.
+        Dönüş: (silinen_sayisi, guncellenen_sayisi)
+        """
+        removed_count = 0
+        updated_count = 0
+
+        with self.session_factory() as session:
+            records = list(session.scalars(select(JobRecord)).all())
+            for record in records:
+                is_uni, _reason = is_university_level_job(record)
+                if not is_uni:
+                    session.delete(record)
+                    removed_count += 1
+                    continue
+
+                level = classify_candidate_level(record)
+                if record.candidate_level != level:
+                    record.candidate_level = level
+                    updated_count += 1
+
+            if removed_count or updated_count:
+                session.commit()
+
+        logger.info(
+            f"[DB] Üniversite seviyesi temizliği tamamlandı: "
+            f"{removed_count} ilan silindi, {updated_count} ilanın candidate_level alanı güncellendi."
+        )
+        return removed_count, updated_count
 
     def recategorize_all_jobs(self) -> int:
         """

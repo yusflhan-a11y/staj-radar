@@ -25,6 +25,7 @@ import {
   mergeRefreshedSavedMap,
 } from "@/lib/jobFilters";
 import {
+  CANDIDATE_LEVELS,
   CITIES,
   DEPARTMENTS,
   JOB_TYPES,
@@ -64,6 +65,7 @@ interface PersistedWebFilters {
   includeNationwide?: boolean;
   workModel?: string;
   jobType?: string;
+  candidateLevel?: string;
   platform?: string;
   sort?: string;
 }
@@ -86,6 +88,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const [includeNationwide, setIncludeNationwide] = useState<boolean>(true);
   const [workModel, setWorkModel] = useState<string>("");
   const [jobType, setJobType] = useState<string>("");
+  const [candidateLevel, setCandidateLevel] = useState<string>("");
   const [platform, setPlatform] = useState<string>("");
   const [sort, setSort] = useState<string>("newest");
   const [days, setDays] = useState<number>(30);
@@ -190,6 +193,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       const urlNationwide = searchParams.get("include_nationwide");
       const urlWorkModel = searchParams.get("work_model");
       const urlJobType = searchParams.get("job_type");
+      const urlCandidateLevel = searchParams.get("candidate_level");
       const urlPlatform = searchParams.get("platform");
       const urlSort = searchParams.get("sort");
 
@@ -215,6 +219,11 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         setJobType(urlJobType);
       } else if (typeof parsed?.jobType === "string") {
         setJobType(parsed.jobType);
+      }
+      if (urlCandidateLevel !== null) {
+        setCandidateLevel(urlCandidateLevel);
+      } else if (typeof parsed?.candidateLevel === "string") {
+        setCandidateLevel(parsed.candidateLevel);
       }
       if (urlPlatform !== null) {
         setPlatform(urlPlatform);
@@ -244,6 +253,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         includeNationwide,
         workModel,
         jobType,
+        candidateLevel,
         platform,
         sort,
       };
@@ -258,6 +268,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
     includeNationwide,
     workModel,
     jobType,
+    candidateLevel,
     platform,
     sort,
   ]);
@@ -483,6 +494,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         includeNationwide,
         workModel,
         jobType,
+        candidateLevel,
         platform,
         search: debouncedSearch,
         sort,
@@ -504,6 +516,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         include_nationwide: includeNationwide,
         work_model: workModel || undefined,
         job_type: jobType || undefined,
+        candidate_level: candidateLevel || undefined,
         platform: platform || undefined,
         sort,
         days: tab === "expired" ? days : undefined,
@@ -536,6 +549,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
     includeNationwide,
     workModel,
     jobType,
+    candidateLevel,
     platform,
     sort,
     days,
@@ -684,6 +698,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
     setIncludeNationwide(true);
     setWorkModel("");
     setJobType("");
+    setCandidateLevel("");
     setPlatform("");
     setDays(30);
     setSort(mapSortForTab("", tab));
@@ -745,6 +760,16 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
         },
       });
     }
+    if (candidateLevel) {
+      list.push({
+        key: "cl",
+        label: `Aday Seviyesi: ${candidateLevel}`,
+        clear: () => {
+          setCandidateLevel("");
+          setPage(1);
+        },
+      });
+    }
     if (platform) {
       list.push({
         key: "platform",
@@ -766,7 +791,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       });
     }
     return list;
-  }, [department, debouncedSearch, city, workModel, jobType, platform, tab, days]);
+  }, [department, debouncedSearch, city, workModel, jobType, candidateLevel, platform, tab, days]);
 
   const savedEntries = useMemo(() => Object.values(savedMap), [savedMap]);
   const appliedEntries = useMemo(() => Object.values(appliedMap), [appliedMap]);
@@ -794,6 +819,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
           includeNationwide,
           workModel,
           jobType,
+          candidateLevel,
           platform,
           search: debouncedSearch,
           sort,
@@ -808,6 +834,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       includeNationwide,
       workModel,
       jobType,
+      candidateLevel,
       platform,
       debouncedSearch,
       sort,
@@ -823,6 +850,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
           includeNationwide,
           workModel,
           jobType,
+          candidateLevel,
           platform,
           search: debouncedSearch,
           sort,
@@ -837,6 +865,7 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
       includeNationwide,
       workModel,
       jobType,
+      candidateLevel,
       platform,
       debouncedSearch,
       sort,
@@ -872,6 +901,11 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
   const jobTypeOptions = useMemo(() => {
     const apiJobTypes = filterOptions?.job_types?.filter(Boolean) ?? [];
     return apiJobTypes.length > 0 ? apiJobTypes : JOB_TYPES;
+  }, [filterOptions]);
+
+  const candidateLevelOptions = useMemo(() => {
+    const apiCandidateLevels = filterOptions?.candidate_levels?.filter(Boolean) ?? [];
+    return apiCandidateLevels.length > 0 ? apiCandidateLevels : CANDIDATE_LEVELS;
   }, [filterOptions]);
 
   const sortOptions = useMemo(
@@ -1264,6 +1298,28 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
                 />
                 <span>Tüm Türkiye ilanları dahil</span>
               </label>
+            </div>
+
+            <div className="filter-field">
+              <label htmlFor="explorer-candidate-level" className="filter-label">
+                Aday Seviyesi
+              </label>
+              <select
+                id="explorer-candidate-level"
+                className="input-control"
+                value={candidateLevel}
+                onChange={(e) => {
+                  setCandidateLevel(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tümü</option>
+                {candidateLevelOptions.map((cl) => (
+                  <option key={cl} value={cl}>
+                    {cl}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="filter-field">

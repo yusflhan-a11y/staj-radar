@@ -21,6 +21,7 @@ _MIGRATION_COLUMNS = {
         "expired_at": "DATETIME",
         "dedup_key": "VARCHAR(512)",
         "alternate_urls": "TEXT",
+        "candidate_level": "VARCHAR(100)",
     }
 }
 

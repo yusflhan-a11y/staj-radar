@@ -88,6 +88,7 @@ export interface JobsQuery {
   include_nationwide?: boolean;
   work_model?: string;
   job_type?: string;
+  candidate_level?: string;
   q?: string;
   platform?: string;
   sort?: string;
@@ -103,6 +104,7 @@ export async function fetchJobs(query: JobsQuery, baseUrl?: string): Promise<Pag
   params.set("include_nationwide", String(query.include_nationwide ?? true));
   if (query.work_model) params.set("work_model", query.work_model);
   if (query.job_type) params.set("job_type", query.job_type);
+  if (query.candidate_level?.trim()) params.set("candidate_level", query.candidate_level.trim());
   if (query.q?.trim()) params.set("q", query.q.trim());
   if (query.platform?.trim()) params.set("platform", query.platform.trim());
   if (query.sort?.trim()) params.set("sort", query.sort.trim());

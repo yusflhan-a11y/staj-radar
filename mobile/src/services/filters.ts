@@ -60,6 +60,7 @@ export function createInitialFilters(tab: "active" | "expired" = "active"): Filt
     includeNationwide: true,
     workModel: "",
     jobType: "",
+    candidateLevel: "",
     platform: "",
     sort: getDefaultSortForTab(tab),
     days: 30,
@@ -75,6 +76,7 @@ export function countActiveFilters(
   if (filters.city.trim()) count += 1;
   if (filters.workModel) count += 1;
   if (filters.jobType) count += 1;
+  if (filters.candidateLevel) count += 1;
   if (filters.platform) count += 1;
   if (filters.sort && filters.sort !== getDefaultSortForTab(tab)) count += 1;
   if (tab === "expired" && filters.days !== 30) count += 1;
@@ -148,6 +150,9 @@ export function filterAndSortPreviewJobs(
   }
   if (filters.jobType) {
     list = list.filter((j) => j.job_type === filters.jobType);
+  }
+  if (filters.candidateLevel) {
+    list = list.filter((j) => j.candidate_level === filters.candidateLevel);
   }
   if (debouncedQ.trim()) {
     const needle = debouncedQ.trim().toLocaleLowerCase("tr-TR");

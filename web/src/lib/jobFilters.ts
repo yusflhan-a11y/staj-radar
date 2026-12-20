@@ -7,6 +7,7 @@ export interface JobFilterCriteria {
   includeNationwide?: boolean;
   workModel?: string;
   jobType?: string;
+  candidateLevel?: string;
   platform?: string;
   search?: string;
   sort?: string;
@@ -91,6 +92,7 @@ export function filterAndSortJobs<T extends JobSummary>(
     includeNationwide = true,
     workModel = "",
     jobType = "",
+    candidateLevel = "",
     platform = "",
     search = "",
     sort = "newest",
@@ -137,6 +139,10 @@ export function filterAndSortJobs<T extends JobSummary>(
     filtered = filtered.filter((j) =>
       (j.job_type || "").toLocaleLowerCase("tr-TR").includes(jtLower)
     );
+  }
+
+  if (candidateLevel) {
+    filtered = filtered.filter((j) => j.candidate_level === candidateLevel);
   }
 
   if (platform) {
@@ -221,6 +227,7 @@ export function mergeRefreshedSavedMap(
       location: fresh.location,
       work_model: fresh.work_model,
       job_type: fresh.job_type,
+      candidate_level: fresh.candidate_level,
       short_summary: fresh.short_summary,
       published_at: fresh.published_at,
       application_deadline: fresh.application_deadline,

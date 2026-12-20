@@ -30,6 +30,7 @@ class JobRecord(Base):
     all_locations: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     work_model: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     job_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    candidate_level: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
 
     # 3. Özet, Tam Açıklama ve Tarihler
     short_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

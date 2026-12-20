@@ -45,6 +45,7 @@ def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10)
         work_model = job.work_model or "Bilinmiyor"
         deadline = job.application_deadline or "Bilinmiyor"
         job_type = job.job_type or "Bilinmiyor"
+        candidate_level = getattr(job, "candidate_level", None)
         category = job.department_category or "Bilinmiyor"
         is_active = getattr(job, "is_active", True)
         status_badge = "" if is_active else " [SÜRESİ DOLDU]"
@@ -63,8 +64,9 @@ def print_jobs(jobs: Sequence[Union[RawJobListing, JobRecord]], limit: int = 10)
             f"{idx:2d}. [{category}] [{platform_label}]{status_badge} "
             f"{job.company_name} — {job.title}"
         )
+        level_part = f" | Seviye: {candidate_level}" if candidate_level else ""
         print(
-            f"    Tür: {job_type} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"
+            f"    Tür: {job_type}{level_part} | Şehir: {location} | Çalışma: {work_model} | Son Başvuru: {deadline}"
         )
         if job.short_summary:
             print(f"    Özet: {job.short_summary}")
@@ -166,6 +168,12 @@ def main() -> None:
         help="İlan türüne göre filtrele (Stajyer, Tam Zamanlı vb.)",
     )
     parser.add_argument(
+        "--seviye",
+        type=str,
+        default=None,
+        help="Aday seviyesine göre filtrele (Stajyer, Mezun / Çalışan, Genç Yetenek / Program)",
+    )
+    parser.add_argument(
         "--ara",
         type=str,
         default=None,
@@ -240,6 +248,7 @@ def main() -> None:
             city=args.sehir,
             work_model=args.calisma,
             job_type=args.tur,
+            candidate_level=args.seviye,
             search=args.ara,
             source_platform=selected_platform,
             sort=expired_sort,
@@ -256,6 +265,7 @@ def main() -> None:
             city=args.sehir,
             work_model=args.calisma,
             job_type=args.tur,
+            candidate_level=args.seviye,
             search=args.ara,
             source_platform=selected_platform,
             active_only=active_only,
@@ -269,7 +279,15 @@ def main() -> None:
             f"{passive_count} son 30 günde kapanan ilan."
         )
         has_filter = any(
-            [args.kategori, args.sehir, args.calisma, args.tur, args.ara, selected_platform]
+            [
+                args.kategori,
+                args.sehir,
+                args.calisma,
+                args.tur,
+                args.seviye,
+                args.ara,
+                selected_platform,
+            ]
         )
         if has_filter:
             print(f"Filtre sonucu: toplam {total_matched} eşleşen ilan bulundu.\n")

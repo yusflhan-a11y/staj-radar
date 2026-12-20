@@ -12,6 +12,7 @@ import {
   mergeRefreshedSavedMap,
 } from "../src/lib/jobFilters";
 import {
+  CANDIDATE_LEVELS,
   DEPARTMENTS,
   SAMPLE_FILTERS,
   SAMPLE_JOBS,
@@ -400,4 +401,89 @@ test("filterAndSortJobs sorts saved jobs newest-saved first regardless of id, sc
     sorted.map((j) => j.id),
     [100, 200, 300]
   );
+});
+
+test("fetchJobs serializes candidate_level when provided and omits it when empty", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(String(input));
+    return new Response(
+      JSON.stringify({ total: 0, page: 1, limit: 18, total_pages: 0, has_next: false, items: [] }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    await fetchJobs(
+      {
+        tab: "active",
+        candidate_level: "Genç Yetenek / Program",
+      },
+      "http://127.0.0.1:8000"
+    );
+    await fetchJobs(
+      {
+        tab: "active",
+        candidate_level: "",
+      },
+      "http://127.0.0.1:8000"
+    );
+    await fetchJobs(
+      {
+        tab: "expired",
+        candidate_level: "Mezun / Çalışan",
+      },
+      "http://127.0.0.1:8000"
+    );
+
+    const withLevelUrl = new URL(requests[0]);
+    assert.equal(withLevelUrl.searchParams.get("candidate_level"), "Genç Yetenek / Program");
+
+    const emptyLevelUrl = new URL(requests[1]);
+    assert.equal(emptyLevelUrl.searchParams.has("candidate_level"), false);
+
+    const expiredLevelUrl = new URL(requests[2]);
+    assert.equal(expiredLevelUrl.pathname, "/jobs/expired");
+    assert.equal(expiredLevelUrl.searchParams.get("candidate_level"), "Mezun / Çalışan");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("filterAndSortJobs filters by candidateLevel cleanly", () => {
+  assert.deepEqual(CANDIDATE_LEVELS, [
+    "Stajyer",
+    "Mezun / Çalışan",
+    "Genç Yetenek / Program",
+  ]);
+  assert.deepEqual(SAMPLE_FILTERS.candidate_levels, CANDIDATE_LEVELS);
+  for (const job of SAMPLE_JOBS) {
+    assert.ok(
+      job.candidate_level && CANDIDATE_LEVELS.includes(job.candidate_level),
+      `Sample job ${job.id} missing valid candidate_level`
+    );
+  }
+
+  const sample: JobSummary[] = [
+    { ...SAMPLE_JOBS[0], id: 1, candidate_level: "Genç Yetenek / Program" },
+    { ...SAMPLE_JOBS[1], id: 2, candidate_level: "Stajyer" },
+    { ...SAMPLE_JOBS[2], id: 3, candidate_level: "Mezun / Çalışan" },
+    { ...SAMPLE_JOBS[3], id: 4, candidate_level: null },
+  ];
+
+  assert.deepEqual(
+    filterAndSortJobs(sample, { candidateLevel: "Stajyer" }).map((j) => j.id),
+    [2]
+  );
+  assert.deepEqual(
+    filterAndSortJobs(sample, { candidateLevel: "Mezun / Çalışan" }).map((j) => j.id),
+    [3]
+  );
+  assert.deepEqual(
+    filterAndSortJobs(sample, { candidateLevel: "Genç Yetenek / Program" }).map((j) => j.id),
+    [1]
+  );
+  assert.equal(filterAndSortJobs(sample, { candidateLevel: "" }).length, 4);
 });

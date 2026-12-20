@@ -107,6 +107,7 @@ def create_app(
             cities=opts["cities"],
             work_models=opts["work_models"],
             job_types=opts["job_types"],
+            candidate_levels=opts["candidate_levels"],
             sort_options=opts["sort_options"],
         )
 
@@ -122,6 +123,10 @@ def create_app(
         ),
         job_type: Optional[str] = Query(
             None, description="İlan türü filtresi (Stajyer, Tam Zamanlı vb.)"
+        ),
+        candidate_level: Optional[str] = Query(
+            None,
+            description="Aday seviyesi filtresi (Stajyer, Mezun / Çalışan, Genç Yetenek / Program)",
         ),
         q: Optional[str] = Query(None, description="Başlık, şirket adı veya özette arama kelimesi"),
         platform: Optional[str] = Query(None, description="Kaynak platform (ör. Youthall, Toptalent)"),
@@ -141,6 +146,7 @@ def create_app(
             include_nationwide=include_nationwide,
             work_model=work_model,
             job_type=job_type,
+            candidate_level=candidate_level,
             search=q,
             source_platform=platform,
             active_only=True,
@@ -166,6 +172,7 @@ def create_app(
         include_nationwide: bool = Query(True, description="'Tüm Türkiye' ilanlarını dahil et"),
         work_model: Optional[str] = Query(None, description="Çalışma şekli filtresi"),
         job_type: Optional[str] = Query(None, description="İlan türü filtresi"),
+        candidate_level: Optional[str] = Query(None, description="Aday seviyesi filtresi"),
         q: Optional[str] = Query(None, description="Arama kelimesi"),
         platform: Optional[str] = Query(None, description="Kaynak platform"),
         sort: Literal["expired_desc", "deadline_desc", "deadline_asc", "company_asc"] = Query(
@@ -185,6 +192,7 @@ def create_app(
             include_nationwide=include_nationwide,
             work_model=work_model,
             job_type=job_type,
+            candidate_level=candidate_level,
             search=q,
             source_platform=platform,
             sort=sort,

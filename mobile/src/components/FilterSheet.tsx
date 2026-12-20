@@ -16,7 +16,7 @@ import {
   getSortOptionsForTab,
   SORT_LABELS,
 } from "@/services/filters";
-import { SAMPLE_FILTER_OPTIONS } from "@/services/sampleData";
+import { CANDIDATE_LEVELS, SAMPLE_FILTER_OPTIONS } from "@/services/sampleData";
 import { RADIUS, SPACING } from "@/theme/tokens";
 import { useTheme } from "@/theme/ThemeContext";
 import { FilterOptionsResponse, FilterState } from "@/types/job";
@@ -58,6 +58,10 @@ export function FilterSheet({
     effectiveOptions.job_types.length > 0
       ? effectiveOptions.job_types
       : SAMPLE_FILTER_OPTIONS.job_types;
+  const candidateLevels =
+    filterOptions?.candidate_levels?.length
+      ? filterOptions.candidate_levels
+      : CANDIDATE_LEVELS;
   const platforms =
     effectiveOptions.platforms.length > 0
       ? effectiveOptions.platforms
@@ -71,6 +75,7 @@ export function FilterSheet({
       includeNationwide: true,
       workModel: "",
       jobType: "",
+      candidateLevel: "",
       platform: "",
       sort: getDefaultSortForTab(tab),
       days: 30,
@@ -243,6 +248,53 @@ export function FilterSheet({
                     >
                       <Text style={{ color: active ? colors.accentInk : colors.ink, fontSize: 13 }}>
                         {wm}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <Text style={[styles.label, { color: colors.muted }]}>Aday Seviyesi</Text>
+              <View style={styles.chipsWrap}>
+                <Pressable
+                  onPress={() => setDraft({ ...draft, candidateLevel: "" })}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: !draft.candidateLevel ? colors.accent : colors.surfaceAlt,
+                      borderColor: !draft.candidateLevel ? colors.accent : colors.line,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: !draft.candidateLevel ? colors.accentInk : colors.ink,
+                      fontSize: 13,
+                    }}
+                  >
+                    Tümü
+                  </Text>
+                </Pressable>
+                {candidateLevels.map((level) => {
+                  const active = draft.candidateLevel === level;
+                  return (
+                    <Pressable
+                      key={level}
+                      onPress={() =>
+                        setDraft({ ...draft, candidateLevel: active ? "" : level })
+                      }
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? colors.accent : colors.surfaceAlt,
+                          borderColor: active ? colors.accent : colors.line,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: active ? colors.accentInk : colors.ink, fontSize: 13 }}>
+                        {level}
                       </Text>
                     </Pressable>
                   );

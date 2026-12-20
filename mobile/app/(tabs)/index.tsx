@@ -95,6 +95,10 @@ export default function ExploreScreen() {
               : defaults.includeNationwide,
           workModel: typeof parsed.workModel === "string" ? parsed.workModel : defaults.workModel,
           jobType: typeof parsed.jobType === "string" ? parsed.jobType : defaults.jobType,
+          candidateLevel:
+            typeof parsed.candidateLevel === "string"
+              ? parsed.candidateLevel
+              : defaults.candidateLevel,
           platform: typeof parsed.platform === "string" ? parsed.platform : defaults.platform,
           sort: typeof parsed.sort === "string" ? mapSortForTab(parsed.sort, "active") : defaults.sort,
           days: typeof parsed.days === "number" ? parsed.days : defaults.days,
@@ -113,6 +117,7 @@ export default function ExploreScreen() {
       includeNationwide: filters.includeNationwide,
       workModel: filters.workModel,
       jobType: filters.jobType,
+      candidateLevel: filters.candidateLevel,
       platform: filters.platform,
       sort: filters.sort,
       days: filters.days,
@@ -128,6 +133,7 @@ export default function ExploreScreen() {
     filters.includeNationwide,
     filters.workModel,
     filters.jobType,
+    filters.candidateLevel,
     filters.platform,
     filters.sort,
     filters.days,
@@ -196,6 +202,7 @@ export default function ExploreScreen() {
           includeNationwide: filters.includeNationwide,
           workModel: filters.workModel || undefined,
           jobType: filters.jobType || undefined,
+          candidate_level: filters.candidateLevel || undefined,
           platform: filters.platform || undefined,
           sort: filters.sort || undefined,
           days: tab === "expired" ? filters.days : undefined,
@@ -232,6 +239,7 @@ export default function ExploreScreen() {
       filters.includeNationwide,
       filters.workModel,
       filters.jobType,
+      filters.candidateLevel,
       filters.platform,
       filters.sort,
       filters.days,

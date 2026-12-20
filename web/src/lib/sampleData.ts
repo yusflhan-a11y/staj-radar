@@ -47,6 +47,12 @@ export const JOB_TYPES: string[] = [
   "Proje Bazlı",
 ];
 
+export const CANDIDATE_LEVELS: string[] = [
+  "Stajyer",
+  "Mezun / Çalışan",
+  "Genç Yetenek / Program",
+];
+
 export const PLATFORMS: string[] = ["Youthall", "Toptalent", "Kariyer.net"];
 
 export const ACTIVE_SORT_OPTIONS: string[] = [
@@ -81,6 +87,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara",
     work_model: "Ofiste",
     job_type: "Management Trainee",
+    candidate_level: "Genç Yetenek / Program",
     short_summary: "Savunma ve ileri mühendislik projelerinde son sınıf ve yeni mezunlara özel aday mühendislik ve genç yetenek programı.",
     full_description:
       "ASELSAN bünyesinde yazılım, elektronik tasarım, sistem mühendisliği ve üretim teknolojileri ekiplerinde gerçek projelere katılabileceğin kapsamlı gelişim programı.\n\nAranan Nitelikler:\n- Üniversitelerin mühendislik veya ilgili teknik bölümlerinde 3. ya da 4. sınıf öğrencisi veya yeni mezun olmak\n- Haftada en az 3 gün Ankara yerleşkelerinde çalışma düzenine uyum sağlamak\n- Teknik dokümantasyonu takip edebilecek seviyede İngilizce bilgisine sahip olmak",
@@ -102,6 +109,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara, İstanbul, Kocaeli",
     work_model: "Hibrit",
     job_type: "Yarı Zamanlı",
+    candidate_level: "Stajyer",
     short_summary: "Endüstriyel yazılım ve bulut tabanlı otomasyon ekiplerinde dönem içi yarı zamanlı öğrenci pozisyonu.",
     full_description:
       "Siemens Türkiye Ar-Ge ve yazılım birimlerinde Python, TypeScript ve bulut servisleri üzerine çalışan ürün ekiplerine dönem boyunca destek verecek üniversite öğrencileri arıyoruz.\n\nSunulan İmkanlar:\n- Hibrit çalışma modeli ve esnek ders programı uyumu\n- Gerçek ürün kodu üzerinde kod inceleme (code review) ve mentorluk",
@@ -123,6 +131,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Tüm Türkiye",
     work_model: "Hibrit / Ofiste / Uzaktan",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Finansal raporlama, mali analiz ve kiralama operasyonlarında aktif görev alacak uzun dönem stajyer.",
     full_description:
       "Burgan Bank Finansal Kiralama ekibinde bilanço, fatura kontrolü ve finansal raporlama süreçlerini deneyimlemek isteyen İktisadi ve İdari Bilimler Fakültesi öğrencileri başvurabilir.",
@@ -144,6 +153,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Tüm Türkiye",
     work_model: "Uzaktan",
     job_type: "Gönüllü",
+    candidate_level: "Genç Yetenek / Program",
     short_summary: "Üretim, dijital dönüşüm ve tedarik zinciri süreçlerini tanıtan çevrimiçi kış dönemi gelişim programı.",
     full_description:
       "Norm Holding yöneticileri ve mühendislik liderleriyle 4 haftalık çevrimiçi vaka çalışmaları, fabrika süreç simülasyonları ve kariyer buluşmaları.",
@@ -165,6 +175,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Manisa, İzmir",
     work_model: "Ofiste",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "PCB tasarımı, mikrodenetleyici yazılımı ve donanım doğrulama laboratuvarında yaz ve dönem stajı.",
     full_description:
       "Elektrik-Elektronik veya Mekatronik Mühendisliği öğrencileri için STM32, C ve devre test süreçlerinde uygulamalı laboratuvar stajı.",
@@ -186,6 +197,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "İstanbul, Kocaeli",
     work_model: "Hibrit",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Kampanya planlama, performans pazarlama raporlaması ve dijital içerik süreçlerinde görev alacak takım arkadaşı.",
     full_description:
       "Aygaz Pazarlama ekibinde sosyal medya, CRM kampanya analizi ve ajans koordinasyonu süreçlerinde aktif sorumluluk alacaksınız.",
@@ -207,6 +219,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "İstanbul",
     work_model: "Hibrit",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Genç yetenek işe alım süreçleri, kampüs etkinlikleri ve aday deneyimi operasyonlarına destek.",
     full_description:
       "İşe alım mülakat koordinasyonu, üniversite kariyer günleri planlaması ve işveren markası iletişimi alanında deneyim.",
@@ -228,6 +241,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Tüm Türkiye",
     work_model: "Uzaktan",
     job_type: "Yarı Zamanlı",
+    candidate_level: "Stajyer",
     short_summary: "Figma arayüz bileşenleri, kampanya görselleri ve dijital ürün prototipleri üretecek tasarım stajyeri.",
     full_description:
       "Tasarım sistemleri ve dijital ürün arayüzleri üzerine çalışmak isteyen Görsel İletişim Tasarımı veya Endüstriyel Tasarım öğrencileri için.",
@@ -249,6 +263,7 @@ export const SAMPLE_JOBS: JobDetail[] = [
     location: "Ankara",
     work_model: "Ofiste",
     job_type: "Stajyer",
+    candidate_level: "Stajyer",
     short_summary: "Sözleşme inceleme, kişisel verilerin korunması mevzuatı ve kurumsal uyum dosyalarında staj.",
     full_description:
       "Hukuk fakültesi 3. ve 4. sınıf öğrencilerine yönelik şirketler hukuku ve KVKK uyum projeleri stajı.",
@@ -287,5 +302,6 @@ export const SAMPLE_FILTERS: FilterOptionsResponse = {
   cities: CITIES,
   work_models: WORK_MODELS,
   job_types: JOB_TYPES,
+  candidate_levels: CANDIDATE_LEVELS,
   sort_options: ACTIVE_SORT_OPTIONS,
 };

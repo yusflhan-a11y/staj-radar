@@ -94,6 +94,11 @@ export function JobCard({
 
   const isSaved = Boolean(savedStatus);
   const deptBadgeClass = getDepartmentBadgeClass(job.department_category);
+  const candidateLevel = job.candidate_level?.trim();
+  const showCandidateLevel =
+    Boolean(candidateLevel) &&
+    candidateLevel !== "Bilinmiyor" &&
+    candidateLevel !== job.job_type?.trim();
 
   return (
     <article
@@ -179,6 +184,18 @@ export function JobCard({
         {isNewJob(job) && <span className="badge badge--new">Yeni</span>}
         {!job.is_active && <span className="badge badge--danger">Süresi Doldu</span>}
         {departmentLabel && <span className={`badge ${deptBadgeClass}`}>{departmentLabel}</span>}
+        {showCandidateLevel && (
+          <span
+            className="badge"
+            style={{
+              background: "var(--surface-alt)",
+              color: "var(--muted)",
+              border: "1px solid var(--line)",
+            }}
+          >
+            {candidateLevel}
+          </span>
+        )}
         {(isApplied || savedStatus === "applied" || savedStatus === "interview") && (
           <span className="badge badge--success">
             {savedStatus === "interview" ? STATUS_LABELS.interview : STATUS_LABELS.applied}

@@ -29,6 +29,7 @@ class JobSummaryResponse(BaseModel):
     location: Optional[str] = None
     work_model: Optional[str] = None
     job_type: Optional[str] = None
+    candidate_level: Optional[str] = None
     short_summary: Optional[str] = None
     published_at: Optional[str] = None
     application_deadline: Optional[str] = None
@@ -102,6 +103,7 @@ class FilterOptionsResponse(BaseModel):
     cities: List[str]
     work_models: List[str]
     job_types: List[str]
+    candidate_levels: List[str] = Field(default_factory=list)
     sort_options: List[str]
 
 

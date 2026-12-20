@@ -8,13 +8,16 @@ from loguru import logger
 from src.db import JobRepository, init_db
 from src.notifications import notify_subscribers_for_new_jobs
 from src.pipeline import JobPipeline
+from src.scrapers.baykar_scraper import BaykarScraper
 from src.scrapers.coderspace_scraper import CoderspaceScraper
 from src.scrapers.eleman_scraper import ElemanScraper
 from src.scrapers.isinolsun_scraper import IsinOlsunScraper
 from src.scrapers.kariyer_scraper import KariyerScraper
+from src.scrapers.koc_scraper import KocKariyerimScraper
 from src.scrapers.linkedin_scraper import LinkedInScraper
 from src.scrapers.microfon_scraper import MicrofonScraper
 from src.scrapers.techcareer_scraper import TechcareerScraper
+from src.scrapers.thy_scraper import ThyScraper
 from src.scrapers.toptalent_scraper import ToptalentScraper
 from src.scrapers.youthall_scraper import YouthallScraper
 
@@ -29,6 +32,9 @@ SUPPORTED_PLATFORMS: Tuple[str, ...] = (
     "Techcareer.net",
     "İşin Olsun",
     "Coderspace",
+    "Baykar Kariyer",
+    "THY Kariyer",
+    "Koç Kariyerim",
 )
 
 
@@ -377,6 +383,27 @@ class StajRadarWatcher:
             )
         if key == "coderspace":
             return CoderspaceScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("baykar kariyer", "baykar"):
+            return BaykarScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("thy kariyer", "thy"):
+            return ThyScraper(
+                max_pages=max_pages if max_pages is not None else 1,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("koç kariyerim", "koc kariyerim", "koc"):
+            return KocKariyerimScraper(
                 max_pages=max_pages if max_pages is not None else 2,
                 only_internships=False,
                 fetch_details=True,

@@ -14,13 +14,16 @@ from src.scheduler import (
     sync_state_key_for_platform,
 )
 from src.scrapers import (
+    BaykarScraper,
     CoderspaceScraper,
     ElemanScraper,
     IsinOlsunScraper,
     KariyerScraper,
+    KocKariyerimScraper,
     LinkedInScraper,
     MicrofonScraper,
     TechcareerScraper,
+    ThyScraper,
     ToptalentScraper,
     YouthallScraper,
 )
@@ -35,6 +38,9 @@ SOURCE_NAME_MAP = {
     "techcareer": "Techcareer.net",
     "isinolsun": "İşin Olsun",
     "coderspace": "Coderspace",
+    "baykar": "Baykar Kariyer",
+    "thy": "THY Kariyer",
+    "koc": "Koç Kariyerim",
 }
 
 
@@ -192,6 +198,9 @@ def main() -> None:
             "techcareer",
             "isinolsun",
             "coderspace",
+            "baykar",
+            "thy",
+            "koc",
         ],
         default="tumu",
         help="Hangi kaynak platform taranacak veya listelenecek (varsayılan: tumu)",
@@ -352,6 +361,24 @@ def main() -> None:
             )
         elif platform == "Coderspace":
             scraper = CoderspaceScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Baykar Kariyer":
+            scraper = BaykarScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "THY Kariyer":
+            scraper = ThyScraper(
+                max_pages=max_pages if max_pages is not None else 1,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Koç Kariyerim":
+            scraper = KocKariyerimScraper(
                 max_pages=max_pages if max_pages is not None else 2,
                 only_internships=args.staj,
                 fetch_details=not args.hizli,

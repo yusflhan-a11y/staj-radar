@@ -1,6 +1,6 @@
 #  Staj Radar - İş ve Staj İlanı Veri Toplama Motoru
 
-**Staj Radar**, Youthall, Toptalent, Kariyer.net, Eleman.net, LinkedIn, Microfon, Techcareer.net, İşin Olsun ve Coderspace gibi platformlardaki iş, staj ve genç yetenek ilanlarını otomatik olarak toplayan, verileri temizleyip üniversite bölümlerine göre kategorize eden ve web/mobil uygulamalara veri sağlayan **modüler Python arka plan (backend) ve istemci ekosistemidir**.
+**Staj Radar**, Youthall, Toptalent, Kariyer.net, Eleman.net, LinkedIn, Microfon, Techcareer.net, İşin Olsun, Coderspace, Baykar Kariyer, THY Kariyer ve Koç Kariyerim gibi platformlardaki iş, staj ve genç yetenek ilanlarını otomatik olarak toplayan, verileri temizleyip üniversite bölümlerine göre kategorize eden ve web/mobil uygulamalara veri sağlayan **modüler Python arka plan (backend) ve istemci ekosistemidir**.
 
 ---
 
@@ -12,7 +12,7 @@
 
 ##  Mimari ve Mevcut Özellikler
 
-* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **9 platform** tam entegre çalışmaktadır: **Youthall**, **Toptalent**, **Kariyer.net**, **Eleman.net**, **LinkedIn**, **Microfon**, **Techcareer.net**, **İşin Olsun** ve **Coderspace**.
+* **Modüler Scraper Mimarisi (`BaseScraper` & `httpx` + `BeautifulSoup4`)**: Bağlantı havuzlamalı (`httpx.Client`) hızlı sayfa ve detay tarama altyapısı. Şu anda **12 platform** tam entegre çalışmaktadır: **Youthall**, **Toptalent**, **Kariyer.net**, **Eleman.net**, **LinkedIn**, **Microfon**, **Techcareer.net**, **İşin Olsun**, **Coderspace**, **Baykar Kariyer**, **THY Kariyer** ve **Koç Kariyerim**.
 * **Tip Güvenliği ve Doğrulama (`Pydantic v2`)**: Sitelere erişilerek çekilen verilerin standart kalıplardan (`RawJobListing`) geçirilerek doğrulanması.
 * **ETL Pipeline (Temizleme, Çapraz Platform Tekilleştirme & Çoklu Bölüm Ayrımı)**:
   * HTML etiketlerini ve gereksiz karakterleri temizleme; eksik metin alanlarına otomatik `Bilinmiyor` yazma.
@@ -21,7 +21,7 @@
 * **Kalıcı Depolama (`SQLAlchemy 2.0 ORM` — Varsayılan `SQLite`, `PostgreSQL` Uyumlu)**:
   * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları veritabanında kalıcı arşivleme (`Geçmiş` sekmesi varsayılan olarak son 30 günü gösterir).
   * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
-* **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent, Kariyer.net, Eleman.net, LinkedIn, Microfon, Techcareer.net, İşin Olsun, Coderspace) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
+* **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent, Kariyer.net, Eleman.net, LinkedIn, Microfon, Techcareer.net, İşin Olsun, Coderspace, Baykar Kariyer, THY Kariyer, Koç Kariyerim) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
 * **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs` — `sort=newest|deadline_asc|deadline_desc|company_asc`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), dinamik filtre seçenekleri (`/filters`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
 
 ### Yol Haritası (Planlananlar)
@@ -79,7 +79,7 @@ staj_radar/
 │   │   ├── app.py      # /health, /categories, /filters, /jobs, /jobs/expired, /jobs/{id}
 │   │   └── schemas.py  # API yanıt şemaları (AlternateSource vb.)
 │   ├── models/         # Pydantic veri kalıpları (job.py vb.)
-│   ├── scrapers/       # Platform scraper modülleri (youthall, toptalent, kariyer, eleman, linkedin, microfon, techcareer, isinolsun, coderspace)
+│   ├── scrapers/       # Platform scraper modülleri (youthall, toptalent, kariyer, eleman, linkedin, microfon, techcareer, isinolsun, coderspace, baykar, thy, koc)
 │   ├── pipeline/       # Metin temizleme, kategorizasyon ve tekilleştirme
 │   │   ├── cleaner.py
 │   │   ├── categorizer.py
@@ -120,11 +120,11 @@ cp .env.example .env
 
 ### 5. Sistemi Çalıştırın
 ```bash
-# İlanları çek, temizle, kategorize et ve veritabanına kaydet (9 platformun tümü):
+# İlanları çek, temizle, kategorize et ve veritabanına kaydet (12 platformun tümü):
 python3 main.py
 
-# Yalnızca belirli bir kaynağı tara (--kaynak tumu | youthall | toptalent | kariyer | eleman | linkedin | microfon | techcareer | isinolsun | coderspace, --pages 0 = tüm sayfalar):
-python3 main.py --kaynak linkedin --pages 1
+# Yalnızca belirli bir kaynağı tara (--kaynak tumu | youthall | toptalent | kariyer | eleman | linkedin | microfon | techcareer | isinolsun | coderspace | baykar | thy | koc, --pages 0 = tüm sayfalar):
+python3 main.py --kaynak baykar --pages 2
 
 # Sadece staj ilanlarını ve detay sayfasına girmeden hızlıca tara:
 python3 main.py --staj --hizli
@@ -165,7 +165,7 @@ npm --prefix mobile test
 | `--liste` | Siteyi taramadan veritabanındaki aktif ilanları listeler |
 | `--tumu` | `--liste` ile kullanıldığında pasif (kapanan) ilanları da dahil eder |
 | `--kapananlar` | Son 30 günde süresi dolmuş/kapanmış ilanları listeler |
-| `--kaynak` | Kaynak platform seçimi (`tumu`, `youthall`, `toptalent`, `kariyer`, `eleman`, `linkedin`, `microfon`, `techcareer`, `isinolsun`, `coderspace`) |
+| `--kaynak` | Kaynak platform seçimi (`tumu`, `youthall`, `toptalent`, `kariyer`, `eleman`, `linkedin`, `microfon`, `techcareer`, `isinolsun`, `coderspace`, `baykar`, `thy`, `koc`) |
 | `--kategori` | Bölüm kategorisi filtresi |
 | `--sehir` | Şehir filtresi (ör. `İstanbul`, `İzmir`) |
 | `--calisma` | Çalışma şekli filtresi (`Hibrit`, `Uzaktan`, `Ofiste`) |

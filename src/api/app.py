@@ -38,7 +38,6 @@ def create_app(
         now_mono = time.monotonic()
         if now_mono - last_refresh_at >= refresh_interval_seconds:
             repo.refresh_expired_jobs()
-            repo.purge_old_expired_jobs(days=30)
             last_refresh_at = now_mono
 
     @asynccontextmanager

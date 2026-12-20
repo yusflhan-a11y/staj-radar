@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -50,6 +50,10 @@ export default function JobDetailScreen() {
   const [job, setJob] = useState<JobDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const savedMapRef = useRef(savedMap);
+  savedMapRef.current = savedMap;
+  const appliedMapRef = useRef(appliedMap);
+  appliedMapRef.current = appliedMap;
 
   useEffect(() => {
     const jobId = Number(id);
@@ -72,6 +76,15 @@ export default function JobDetailScreen() {
     fetchJobDetail(apiUrl, jobId)
       .then((res) => setJob(res))
       .catch((err) => {
+        const cached = savedMapRef.current[jobId]?.job ?? appliedMapRef.current[jobId]?.job;
+        if (cached) {
+          setJob({
+            ...cached,
+            full_description: cached.short_summary ?? null,
+            source_department: null,
+          });
+          return;
+        }
         setError(err instanceof Error ? err.message : "İlan detayı yüklenemedi.");
       })
       .finally(() => setLoading(false));

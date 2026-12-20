@@ -283,7 +283,7 @@ class TestApiEndpoints(unittest.TestCase):
         ank_companies = {item["company_name"] for item in ank_resp.json()["items"]}
         self.assertIn("Alpha Tech", ank_companies)
 
-    def test_get_job_detail_refreshes_expired_and_purges_old(self) -> None:
+    def test_get_job_detail_refreshes_expired_and_preserves_archive(self) -> None:
         engine = create_db_engine("sqlite:///:memory:")
         init_db(engine)
         sf = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -326,8 +326,16 @@ class TestApiEndpoints(unittest.TestCase):
             self.assertEqual(recent_resp.status_code, 200)
             self.assertFalse(recent_resp.json()["is_active"])
 
+            # 30 günü geçen ilanlar artık DB'den silinmez; doğrudan detaydan erişilebilir kalır
             old_resp = client.get(f"/jobs/{old_id}")
-            self.assertEqual(old_resp.status_code, 404)
+            self.assertEqual(old_resp.status_code, 200)
+            self.assertFalse(old_resp.json()["is_active"])
+
+            # Geçmiş sekmesi (days=30) ise yalnızca son 30 günü gösterir
+            expired_resp = client.get("/jobs/expired", params={"days": 30})
+            self.assertEqual(expired_resp.status_code, 200)
+            expired_ids = [item["id"] for item in expired_resp.json()["items"]]
+            self.assertEqual(expired_ids, [recent_id])
 
         engine.dispose()
 

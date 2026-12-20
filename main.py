@@ -186,7 +186,6 @@ def main() -> None:
     repo = JobRepository()
     repo.deduplicate_existing_jobs()
     repo.refresh_expired_jobs()
-    repo.purge_old_expired_jobs(days=30)
 
     if args.api:
         import uvicorn
@@ -318,7 +317,6 @@ def main() -> None:
             )
 
     repo.refresh_expired_jobs()
-    repo.purge_old_expired_jobs(days=30)
 
     active_count = repo.count_jobs(active_only=True)
     passive_count = repo.count_jobs(active_only=False)

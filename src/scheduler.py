@@ -46,7 +46,7 @@ class YouthallWatcher:
         jitter_max_seconds: int = 30,
         full_sync_interval_hours: int = 24,
         full_sync_retry_minutes: int = 60,
-        retention_days: int = 30,
+        retention_days: Optional[int] = None,
         repository: Optional[JobRepository] = None,
     ):
         self.day_interval_minutes = day_interval_minutes
@@ -133,7 +133,8 @@ class YouthallWatcher:
             logger.info("[Nöbetçi] Yeni ilan yok, her şey güncel.")
 
         self.repo.refresh_expired_jobs()
-        self.repo.purge_old_expired_jobs(days=self.retention_days)
+        if self.retention_days is not None and self.retention_days > 0:
+            self.repo.purge_old_expired_jobs(days=self.retention_days)
         return inserted
 
     def run_full_sync(self) -> Tuple[int, int, int, int]:
@@ -183,7 +184,11 @@ class YouthallWatcher:
             )
 
         deactivated_expired = self.repo.refresh_expired_jobs()
-        purged = self.repo.purge_old_expired_jobs(days=self.retention_days)
+        purged = (
+            self.repo.purge_old_expired_jobs(days=self.retention_days)
+            if self.retention_days is not None and self.retention_days > 0
+            else 0
+        )
 
         logger.success(
             f"[Nöbetçi] Tam tarama turu bitti: {inserted} yeni, {updated} güncel, "
@@ -196,10 +201,15 @@ class YouthallWatcher:
         init_db()
         self._last_full_sync = self.repo.get_sync_timestamp(FULL_SYNC_STATE_KEY)
 
+        retention_label = (
+            f"{self.retention_days} gün"
+            if self.retention_days is not None and self.retention_days > 0
+            else "kalıcı"
+        )
         logger.info(
             f"[Nöbetçi] Başlatıldı! Gündüz ({self.day_start_hour:02d}:00-{self.day_end_hour:02d}:00): "
             f"{self.day_interval_minutes} dk | Gece: {self.night_interval_minutes} dk | "
-            f"Eski ilan saklama: {self.retention_days} gün. (Durdurmak için Ctrl+C)"
+            f"Arşiv: {retention_label}. (Durdurmak için Ctrl+C)"
         )
 
         try:
@@ -248,7 +258,7 @@ class StajRadarWatcher:
         jitter_max_seconds: int = 30,
         full_sync_interval_hours: int = 24,
         full_sync_retry_minutes: int = 60,
-        retention_days: int = 30,
+        retention_days: Optional[int] = None,
         repository: Optional[JobRepository] = None,
         platforms: Optional[Sequence[str]] = None,
     ):
@@ -438,7 +448,8 @@ class StajRadarWatcher:
                 )
 
         self.repo.refresh_expired_jobs()
-        self.repo.purge_old_expired_jobs(days=self.retention_days)
+        if self.retention_days is not None and self.retention_days > 0:
+            self.repo.purge_old_expired_jobs(days=self.retention_days)
 
     def run_forever(self) -> None:
         """Çoklu platform nöbetçiyi sürekli çalıştırır. Durdurmak için Ctrl+C yeterlidir."""
@@ -449,11 +460,16 @@ class StajRadarWatcher:
             )
 
         platform_list = ", ".join(self.platforms)
+        retention_label = (
+            f"{self.retention_days} gün"
+            if self.retention_days is not None and self.retention_days > 0
+            else "kalıcı"
+        )
         logger.info(
             f"[Nöbetçi] Başlatıldı ({platform_list})! "
             f"Gündüz ({self.day_start_hour:02d}:00-{self.day_end_hour:02d}:00): "
             f"{self.day_interval_minutes} dk | Gece: {self.night_interval_minutes} dk | "
-            f"Eski ilan saklama: {self.retention_days} gün. (Durdurmak için Ctrl+C)"
+            f"Arşiv: {retention_label}. (Durdurmak için Ctrl+C)"
         )
 
         try:

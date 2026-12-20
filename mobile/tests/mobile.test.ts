@@ -392,3 +392,12 @@ test("Paket B upcoming deadline reminders and mobile notification wiring", () =>
   assert.ok(exploreSrc.includes("NotificationPromptCard"));
   assert.ok(layoutSrc.includes("NotificationsProvider"));
 });
+
+test("mobile detail screen falls back to cached saved or applied job when fetch fails", () => {
+  const mobileRoot = fs.existsSync(path.join(process.cwd(), "app.json"))
+    ? process.cwd()
+    : path.join(process.cwd(), "mobile");
+  const detailSrc = fs.readFileSync(path.join(mobileRoot, "app/job/[id].tsx"), "utf8");
+  assert.ok(detailSrc.includes("savedMapRef.current[jobId]?.job"));
+  assert.ok(detailSrc.includes("appliedMapRef.current[jobId]?.job"));
+});

@@ -19,7 +19,7 @@
   * Aynı şirketin farklı platformlarda (`Youthall` + `Toptalent` + `Kariyer.net`) açtığı aynı ilanı akıllı isim normalizasyonu (`dedup_key`) ile tekilleştirip alternatif linkleri (`alternate_sources`) birleştirme.
   * İlan başlığı, departman ve tam açıklamadan ilgili üniversite bölümlerini (11 üniversite bölümü + `Genel / Çok Disiplinli`, arka planda çoklu bölüm filtresi) otomatik tespit etme.
 * **Kalıcı Depolama (`SQLAlchemy 2.0 ORM` — Varsayılan `SQLite`, `PostgreSQL` Uyumlu)**:
-  * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları 30 gün sergileyip sonra otomatik silme.
+  * Güvenli `UPSERT` işlemleri, tam şehir listesi (`all_locations`), aktif/süresi doldu takibi ve kapanan ilanları veritabanında kalıcı arşivleme (`Geçmiş` sekmesi varsayılan olarak son 30 günü gösterir).
   * Varsayılan olarak sıfır kurulumla `staj_radar.db` (SQLite) üzerinde çalışır; `.env` içindeki `DATABASE_URL` değiştirilerek PostgreSQL'e geçilebilir.
 * **Akıllı Tempo Nöbetçi (`StajRadarWatcher`)**: Tüm aktif kaynakları (Youthall, Toptalent, Kariyer.net) gündüz 5 dk, gece 30 dk aralıkla tarayıp yeni ilanları yakalar; günde 1 kez tam senkronizasyon ve temizlik yapar.
 * **REST API Katmanı (`FastAPI` + `Uvicorn`)**: Web ve mobil uygulamalar için aktif ilanlar (`/jobs` — `sort=newest|deadline_asc|deadline_desc|company_asc`), son 30 günde kapananlar (`/jobs/expired`), ilan detayı (`/jobs/{id}`), dinamik filtre seçenekleri (`/filters`), bölümler (`/categories`) ve sağlık kontrolü (`/health`) uç noktaları.
@@ -55,7 +55,7 @@
 | 18 | **Alternatif Kaynaklar** (`alternate_urls` / API: `alternate_sources`) | Aynı ilanın diğer platformlardaki linkleri (`platform`, `url` JSON; API'de `alternate_sources`) | Boş kalır (API'de `[]`) |
 | 19 | **Kaynak Platform** (`source_platform`) | İlanın çekildiği birincil site (ör. `Youthall`, `Toptalent`, `Kariyer.net`) | *(Zorunlu)* |
 | 20 | **Durum** (`is_active`) | Başvuruya açık mı (`Aktif`) yoksa süresi doldu mu (`Pasif`) | *(Otomatik)* |
-| 21 | **Kapanma Zamanı** (`expired_at`) | İlanın pasife düştüğü tarih/saat (30 gün sonra silinir) | Aktifken boş kalır |
+| 21 | **Kapanma Zamanı** (`expired_at`) | İlanın pasife düştüğü tarih/saat (otomatik silinmez; arşivde saklanır) | Aktifken boş kalır |
 | 22 | **Çekilme Zamanı** (`scraped_at`) | Botun ilanı en son okuduğu tarih/saat | *(Otomatik)* |
 | 23 | **Oluşturulma Zamanı** (`created_at`) | Kaydın veritabanına ilk eklendiği tarih/saat | *(Otomatik)* |
 | 24 | **Güncellenme Zamanı** (`updated_at`) | Kaydın son güncellendiği tarih/saat | *(Otomatik)* |

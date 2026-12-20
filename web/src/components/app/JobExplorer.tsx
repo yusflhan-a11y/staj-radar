@@ -770,6 +770,20 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
 
   const savedEntries = useMemo(() => Object.values(savedMap), [savedMap]);
   const appliedEntries = useMemo(() => Object.values(appliedMap), [appliedMap]);
+  const savedAtById = useMemo(() => {
+    const out: Record<number, string> = {};
+    for (const entry of savedEntries) {
+      out[entry.job.id] = entry.savedAt;
+    }
+    return out;
+  }, [savedEntries]);
+  const appliedAtById = useMemo(() => {
+    const out: Record<number, string> = {};
+    for (const entry of appliedEntries) {
+      out[entry.job.id] = entry.savedAt;
+    }
+    return out;
+  }, [appliedEntries]);
   const filteredSavedJobs = useMemo(
     () =>
       filterAndSortJobs(
@@ -783,10 +797,12 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
           platform,
           search: debouncedSearch,
           sort,
+          savedAtById,
         }
       ),
     [
       savedEntries,
+      savedAtById,
       department,
       city,
       includeNationwide,
@@ -810,10 +826,12 @@ export function JobExplorer({ initialTab = "active" }: JobExplorerProps) {
           platform,
           search: debouncedSearch,
           sort,
+          savedAtById: appliedAtById,
         }
       ),
     [
       appliedEntries,
+      appliedAtById,
       department,
       city,
       includeNationwide,

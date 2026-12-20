@@ -364,3 +364,40 @@ test("Paket A web contracts: badge--new, persistent filters, ?ilan= link, notes,
   assert.ok(explorerSrc.includes('searchParams.get("ilan")'));
   assert.ok(explorerSrc.includes("Gizlenenleri geri getir"));
 });
+
+test("filterAndSortJobs sorts saved jobs newest-saved first regardless of id, scraped_at, or is_active", () => {
+  const sample: JobSummary[] = [
+    {
+      ...SAMPLE_JOBS[0],
+      id: 300,
+      is_active: true,
+      scraped_at: "2026-12-20T12:00:00Z",
+    },
+    {
+      ...SAMPLE_JOBS[1],
+      id: 100,
+      is_active: false,
+      scraped_at: "2026-12-01T12:00:00Z",
+    },
+    {
+      ...SAMPLE_JOBS[2],
+      id: 200,
+      is_active: true,
+      scraped_at: "2026-12-10T12:00:00Z",
+    },
+  ];
+
+  const sorted = filterAndSortJobs(sample, {
+    sort: "newest",
+    savedAtById: {
+      300: "2026-12-20T10:00:00Z",
+      200: "2026-12-20T11:00:00Z",
+      100: "2026-12-20T12:00:00Z",
+    },
+  });
+
+  assert.deepEqual(
+    sorted.map((j) => j.id),
+    [100, 200, 300]
+  );
+});

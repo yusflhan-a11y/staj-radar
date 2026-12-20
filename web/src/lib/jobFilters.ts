@@ -12,6 +12,7 @@ export interface JobFilterCriteria {
   sort?: string;
   days?: number;
   nowMs?: number;
+  savedAtById?: Record<number, string>;
 }
 
 export function mapSortForTab(
@@ -95,6 +96,7 @@ export function filterAndSortJobs<T extends JobSummary>(
     sort = "newest",
     days,
     nowMs = Date.now(),
+    savedAtById,
   } = criteria;
 
   let filtered = [...jobs];
@@ -182,7 +184,13 @@ export function filterAndSortJobs<T extends JobSummary>(
     }
 
     // "newest"
-    if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+    if (savedAtById) {
+      const aSaved = Date.parse(savedAtById[a.id] || "") || 0;
+      const bSaved = Date.parse(savedAtById[b.id] || "") || 0;
+      if (aSaved !== bSaved) return bSaved - aSaved;
+    } else if (a.is_active !== b.is_active) {
+      return a.is_active ? -1 : 1;
+    }
     const aScraped = Date.parse(a.scraped_at || "") || 0;
     const bScraped = Date.parse(b.scraped_at || "") || 0;
     if (aScraped !== bScraped) return bScraped - aScraped;

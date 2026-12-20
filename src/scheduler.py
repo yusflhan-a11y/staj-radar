@@ -8,13 +8,28 @@ from loguru import logger
 from src.db import JobRepository, init_db
 from src.notifications import notify_subscribers_for_new_jobs
 from src.pipeline import JobPipeline
+from src.scrapers.coderspace_scraper import CoderspaceScraper
 from src.scrapers.eleman_scraper import ElemanScraper
+from src.scrapers.isinolsun_scraper import IsinOlsunScraper
 from src.scrapers.kariyer_scraper import KariyerScraper
+from src.scrapers.linkedin_scraper import LinkedInScraper
+from src.scrapers.microfon_scraper import MicrofonScraper
+from src.scrapers.techcareer_scraper import TechcareerScraper
 from src.scrapers.toptalent_scraper import ToptalentScraper
 from src.scrapers.youthall_scraper import YouthallScraper
 
 FULL_SYNC_STATE_KEY = "youthall_last_full_sync"
-SUPPORTED_PLATFORMS: Tuple[str, ...] = ("Youthall", "Toptalent", "Kariyer.net", "Eleman.net")
+SUPPORTED_PLATFORMS: Tuple[str, ...] = (
+    "Youthall",
+    "Toptalent",
+    "Kariyer.net",
+    "Eleman.net",
+    "LinkedIn",
+    "Microfon",
+    "Techcareer.net",
+    "İşin Olsun",
+    "Coderspace",
+)
 
 
 def sync_state_key_for_platform(platform: str) -> str:
@@ -330,6 +345,42 @@ class StajRadarWatcher:
                 max_pages=max_pages if max_pages is not None else 5,
                 only_internships=False,
                 fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key == "linkedin":
+            return LinkedInScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key == "microfon":
+            return MicrofonScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("techcareer.net", "techcareer"):
+            return TechcareerScraper(
+                max_pages=max_pages if max_pages is not None else 7,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key in ("işin olsun", "isin olsun", "isinolsun"):
+            return IsinOlsunScraper(
+                max_pages=max_pages if max_pages is not None else 3,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
+            )
+        if key == "coderspace":
+            return CoderspaceScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=False,
+                fetch_details=True,
+                known_urls=known_urls,
             )
         raise ValueError(f"Desteklenmeyen platform: {platform}")
 

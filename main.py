@@ -14,8 +14,13 @@ from src.scheduler import (
     sync_state_key_for_platform,
 )
 from src.scrapers import (
+    CoderspaceScraper,
     ElemanScraper,
+    IsinOlsunScraper,
     KariyerScraper,
+    LinkedInScraper,
+    MicrofonScraper,
+    TechcareerScraper,
     ToptalentScraper,
     YouthallScraper,
 )
@@ -25,6 +30,11 @@ SOURCE_NAME_MAP = {
     "toptalent": "Toptalent",
     "kariyer": "Kariyer.net",
     "eleman": "Eleman.net",
+    "linkedin": "LinkedIn",
+    "microfon": "Microfon",
+    "techcareer": "Techcareer.net",
+    "isinolsun": "İşin Olsun",
+    "coderspace": "Coderspace",
 }
 
 
@@ -163,7 +173,18 @@ def main() -> None:
     )
     parser.add_argument(
         "--kaynak",
-        choices=["tumu", "youthall", "toptalent", "kariyer", "eleman"],
+        choices=[
+            "tumu",
+            "youthall",
+            "toptalent",
+            "kariyer",
+            "eleman",
+            "linkedin",
+            "microfon",
+            "techcareer",
+            "isinolsun",
+            "coderspace",
+        ],
         default="tumu",
         help="Hangi kaynak platform taranacak veya listelenecek (varsayılan: tumu)",
     )
@@ -284,6 +305,36 @@ def main() -> None:
         elif platform == "Eleman.net":
             scraper = ElemanScraper(
                 max_pages=max_pages if max_pages is not None else 5,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "LinkedIn":
+            scraper = LinkedInScraper(
+                max_pages=max_pages,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Microfon":
+            scraper = MicrofonScraper(
+                max_pages=max_pages if max_pages is not None else 2,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Techcareer.net":
+            scraper = TechcareerScraper(
+                max_pages=max_pages if max_pages is not None else 7,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "İşin Olsun":
+            scraper = IsinOlsunScraper(
+                max_pages=max_pages if max_pages is not None else 3,
+                only_internships=args.staj,
+                fetch_details=not args.hizli,
+            )
+        elif platform == "Coderspace":
+            scraper = CoderspaceScraper(
+                max_pages=max_pages if max_pages is not None else 2,
                 only_internships=args.staj,
                 fetch_details=not args.hizli,
             )

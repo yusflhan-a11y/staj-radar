@@ -16,7 +16,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useBookmarks } from "@/context/BookmarksContext";
 import { useNotifications } from "@/context/NotificationsContext";
 import { fetchCategories, fetchHealth } from "@/services/api";
-import { GRADE_LEVEL_OPTIONS, isValidTurkishPhone } from "@/services/auth";
+import { isValidTurkishPhone } from "@/services/auth";
 import { SAMPLE_CATEGORIES, SAMPLE_HEALTH } from "@/services/sampleData";
 import { RADIUS, SPACING } from "@/theme/tokens";
 import { ThemeMode, useTheme } from "@/theme/ThemeContext";
@@ -57,10 +57,6 @@ export default function RadarScreen() {
   const [displayNameDraft, setDisplayNameDraft] = useState("");
   const [emailDraft, setEmailDraft] = useState("");
   const [phoneDraft, setPhoneDraft] = useState("");
-  const [universityDraft, setUniversityDraft] = useState("");
-  const [departmentDraft, setDepartmentDraft] = useState("");
-  const [gradeLevelDraft, setGradeLevelDraft] = useState("");
-  const [cityDraft, setCityDraft] = useState("");
   const [passwordDraft, setPasswordDraft] = useState("");
   const [localAuthError, setLocalAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
@@ -125,10 +121,6 @@ export default function RadarScreen() {
     if (authMode === "register") {
       const cleanName = displayNameDraft.trim();
       const cleanPhone = phoneDraft.trim();
-      const cleanUniversity = universityDraft.trim();
-      const cleanDepartment = departmentDraft.trim();
-      const cleanGradeLevel = gradeLevelDraft.trim();
-      const cleanCity = cityDraft.trim();
 
       if (!cleanName) {
         setLocalAuthError("Lütfen ad soyad bilginizi girin.");
@@ -148,22 +140,6 @@ export default function RadarScreen() {
         );
         return;
       }
-      if (!cleanUniversity) {
-        setLocalAuthError("Lütfen üniversite bilginizi girin.");
-        return;
-      }
-      if (!cleanDepartment) {
-        setLocalAuthError("Lütfen bölüm bilginizi girin.");
-        return;
-      }
-      if (!cleanGradeLevel) {
-        setLocalAuthError("Lütfen sınıf / durumunuzu seçin.");
-        return;
-      }
-      if (!cleanCity) {
-        setLocalAuthError("Lütfen şehir bilginizi girin.");
-        return;
-      }
       if (passwordDraft.length < 6) {
         setLocalAuthError("Şifre en az 6 karakter olmalıdır.");
         return;
@@ -177,20 +153,12 @@ export default function RadarScreen() {
           display_name: cleanName,
           email: cleanEmail,
           phone: cleanPhone,
-          university: cleanUniversity,
-          department: cleanDepartment,
-          grade_level: cleanGradeLevel,
-          city: cleanCity,
           password: passwordDraft,
         });
         if (ok) {
           setDisplayNameDraft("");
           setEmailDraft("");
           setPhoneDraft("");
-          setUniversityDraft("");
-          setDepartmentDraft("");
-          setGradeLevelDraft("");
-          setCityDraft("");
           setPasswordDraft("");
         }
       } finally {
@@ -236,11 +204,6 @@ export default function RadarScreen() {
 
   const visibleAuthError = localAuthError || authError;
   const syncTimeLabel = formatSyncTime(lastSyncedAt);
-  const profileSummary = user
-    ? [user.university, user.department, user.grade_level, user.city]
-        .filter((part): part is string => Boolean(part && part.trim()))
-        .join(" • ")
-    : "";
 
   const maxCat = Math.max(1, ...categories.map((c) => c.count));
 
@@ -298,11 +261,6 @@ export default function RadarScreen() {
                 {user.phone ? (
                   <Text style={{ color: colors.muted, fontSize: 12.5, fontWeight: "500" }}>
                     {user.phone}
-                  </Text>
-                ) : null}
-                {profileSummary ? (
-                  <Text style={{ color: colors.ink, fontSize: 12.5, fontWeight: "500" }}>
-                    {profileSummary}
                   </Text>
                 ) : null}
                 <View style={styles.syncStatusRow}>
@@ -368,10 +326,6 @@ export default function RadarScreen() {
             </>
           ) : (
             <>
-              <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
-                Kaydettiğiniz ilanları, başvuruları, notları ve gizlenen ilanları tüm cihazlarınızda eşitleyin.
-              </Text>
-
               <View style={styles.themeRow}>
                 {(
                   [
@@ -475,114 +429,6 @@ export default function RadarScreen() {
                         autoCapitalize="none"
                         autoCorrect={false}
                         placeholder="05XX XXX XX XX"
-                        placeholderTextColor={colors.muted}
-                        style={[
-                          styles.input,
-                          {
-                            backgroundColor: colors.bg,
-                            borderColor: colors.lineStrong,
-                            color: colors.ink,
-                          },
-                        ]}
-                      />
-                      <Text style={[styles.fieldHint, { color: colors.muted }]}>
-                        İleride SMS bildirimleri için kullanılacaktır.
-                      </Text>
-                    </View>
-
-                    <View style={{ gap: 4 }}>
-                      <Text style={[styles.fieldLabel, { color: colors.muted }]}>
-                        Üniversite
-                      </Text>
-                      <TextInput
-                        value={universityDraft}
-                        onChangeText={(text) => {
-                          setUniversityDraft(text);
-                          clearAuthFieldErrors();
-                        }}
-                        autoCapitalize="words"
-                        placeholder="Üniversite adı"
-                        placeholderTextColor={colors.muted}
-                        style={[
-                          styles.input,
-                          {
-                            backgroundColor: colors.bg,
-                            borderColor: colors.lineStrong,
-                            color: colors.ink,
-                          },
-                        ]}
-                      />
-                    </View>
-
-                    <View style={{ gap: 4 }}>
-                      <Text style={[styles.fieldLabel, { color: colors.muted }]}>Bölüm</Text>
-                      <TextInput
-                        value={departmentDraft}
-                        onChangeText={(text) => {
-                          setDepartmentDraft(text);
-                          clearAuthFieldErrors();
-                        }}
-                        autoCapitalize="words"
-                        placeholder="Bölüm adı"
-                        placeholderTextColor={colors.muted}
-                        style={[
-                          styles.input,
-                          {
-                            backgroundColor: colors.bg,
-                            borderColor: colors.lineStrong,
-                            color: colors.ink,
-                          },
-                        ]}
-                      />
-                    </View>
-
-                    <View style={{ gap: 6 }}>
-                      <Text style={[styles.fieldLabel, { color: colors.muted }]}>
-                        Sınıf / Durum
-                      </Text>
-                      <View style={styles.chipsWrap}>
-                        {GRADE_LEVEL_OPTIONS.map((option) => {
-                          const active = gradeLevelDraft === option;
-                          return (
-                            <Pressable
-                              key={option}
-                              onPress={() => {
-                                setGradeLevelDraft(option);
-                                clearAuthFieldErrors();
-                              }}
-                              style={[
-                                styles.chip,
-                                {
-                                  backgroundColor: active ? colors.accent : colors.surfaceAlt,
-                                  borderColor: active ? colors.accent : colors.line,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={{
-                                  color: active ? colors.accentInk : colors.ink,
-                                  fontSize: 13,
-                                  fontWeight: active ? "600" : "500",
-                                }}
-                              >
-                                {option}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-
-                    <View style={{ gap: 4 }}>
-                      <Text style={[styles.fieldLabel, { color: colors.muted }]}>Şehir</Text>
-                      <TextInput
-                        value={cityDraft}
-                        onChangeText={(text) => {
-                          setCityDraft(text);
-                          clearAuthFieldErrors();
-                        }}
-                        autoCapitalize="words"
-                        placeholder="Şehir"
                         placeholderTextColor={colors.muted}
                         style={[
                           styles.input,
@@ -1019,20 +865,6 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 12,
     fontWeight: "600",
-  },
-  fieldHint: {
-    fontSize: 11.5,
-  },
-  chipsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
   },
   syncStatusRow: {
     marginTop: 2,

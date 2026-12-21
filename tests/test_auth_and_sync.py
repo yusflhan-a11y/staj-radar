@@ -7,7 +7,6 @@ from sqlalchemy.orm import sessionmaker
 
 from src.api import create_app
 from src.auth import (
-    GRADE_LEVEL_OPTIONS,
     generate_session_token,
     hash_password,
     hash_session_token,
@@ -41,10 +40,6 @@ def auth_env():
 _DEFAULT_PROFILE = {
     "display_name": "Test Öğrenci",
     "phone": "0555 123 45 67",
-    "university": "İstanbul Teknik Üniversitesi",
-    "department": "Bilgisayar Mühendisliği",
-    "grade_level": "3. Sınıf",
-    "city": "İstanbul",
 }
 
 
@@ -98,16 +93,6 @@ def test_email_password_and_token_helpers() -> None:
 
 
 def test_phone_and_required_text_helpers() -> None:
-    assert GRADE_LEVEL_OPTIONS == (
-        "Hazırlık",
-        "1. Sınıf",
-        "2. Sınıf",
-        "3. Sınıf",
-        "4. Sınıf",
-        "Yüksek Lisans / Doktora",
-        "Yeni Mezun",
-    )
-
     for raw in (
         "0555 123 45 67",
         "+90 (555) 123-45-67",
@@ -223,23 +208,27 @@ def test_tables_created_and_register_validation(auth_env) -> None:
     assert r_bad_phone.status_code == 400
     assert r_bad_phone.json()["detail"] == "Geçerli bir cep telefonu numarası girin (ör. 05XX XXX XX XX)."
 
-    # Geçersiz sınıf düzeyi -> 400
-    r_bad_grade = _register(client, "ok@example.com", "secret123", grade_level="5. Sınıf")
-    assert r_bad_grade.status_code == 400
-    assert r_bad_grade.json()["detail"] == "Geçerli bir sınıf düzeyi seçin."
-
     # Boş zorunlu alanlar -> 400 (Türkçe detail)
-    for field in ("display_name", "phone", "university", "department", "grade_level", "city"):
-        r_empty = _register(client, "ok@example.com", "secret123", **{field: "   "})
+    for field in ("display_name", "email", "phone", "password"):
+        payload = {**_DEFAULT_PROFILE, "email": "ok@example.com", "password": "secret123", field: "   "}
+        r_empty = client.post("/auth/register", json=payload)
         assert r_empty.status_code == 400, f"{field} için 400 bekleniyordu"
         assert r_empty.json()["detail"]
 
     # Eksik JSON anahtarı -> 422
-    for field in ("display_name", "email", "phone", "university", "department", "grade_level", "city", "password"):
+    for field in ("display_name", "email", "phone", "password"):
         payload = {**_DEFAULT_PROFILE, "email": "ok@example.com", "password": "secret123"}
         payload.pop(field)
         r_missing = client.post("/auth/register", json=payload)
         assert r_missing.status_code == 422, f"{field} eksik olduğunda 422 bekleniyordu"
+
+    # Kısa ad soyad -> 400
+    r_short_name = _register(client, "ok@example.com", "secret123", display_name="A")
+    assert r_short_name.status_code == 400
+
+    # Çok uzun ad soyad -> 400
+    r_long_name = _register(client, "ok@example.com", "secret123", display_name="A" * 121)
+    assert r_long_name.status_code == 400
 
     # Kısa şifre -> 400
     r_short = _register(client, "ok@example.com", "12345")
@@ -249,28 +238,21 @@ def test_tables_created_and_register_validation(auth_env) -> None:
     r_long = _register(client, "ok@example.com", "x" * 129)
     assert r_long.status_code == 400
 
-    # Başarılı kayıt -> 201 ve tam profil yanıtı
+    # Başarılı kayıt -> 201 ve sade 4 alanlı kullanıcı yanıtı
     r_ok = _register(
         client,
         "  Yusuf@Example.COM ",
         "secret123",
         display_name="  Yusuf  Kaya ",
         phone="+90 (555) 123-45-67",
-        university="  Orta Doğu   Teknik Üniversitesi ",
-        department="  Yazılım   Mühendisliği ",
-        grade_level="4. Sınıf",
-        city="  Ankara ",
     )
     assert r_ok.status_code == 201
     data = r_ok.json()
     assert data["token"]
+    assert set(data["user"].keys()) == {"id", "email", "display_name", "phone", "created_at"}
     assert data["user"]["email"] == "yusuf@example.com"
     assert data["user"]["display_name"] == "Yusuf Kaya"
     assert data["user"]["phone"] == "+905551234567"
-    assert data["user"]["university"] == "Orta Doğu Teknik Üniversitesi"
-    assert data["user"]["department"] == "Yazılım Mühendisliği"
-    assert data["user"]["grade_level"] == "4. Sınıf"
-    assert data["user"]["city"] == "Ankara"
     assert isinstance(data["user"]["id"], int)
     assert data["user"]["created_at"]
     assert "password_hash" not in data["user"]
@@ -331,10 +313,6 @@ def test_login_me_logout_and_expired_session(auth_env) -> None:
         "passw0rd",
         display_name="Öğrenci",
         phone="5551234567",
-        university="Boğaziçi Üniversitesi",
-        department="Bilgisayar Mühendisliği",
-        grade_level="3. Sınıf",
-        city="İstanbul",
     )
     assert reg.status_code == 201
     token_device_1 = reg.json()["token"]
@@ -342,10 +320,6 @@ def test_login_me_logout_and_expired_session(auth_env) -> None:
         "email": "student@uni.edu.tr",
         "display_name": "Öğrenci",
         "phone": "+905551234567",
-        "university": "Boğaziçi Üniversitesi",
-        "department": "Bilgisayar Mühendisliği",
-        "grade_level": "3. Sınıf",
-        "city": "İstanbul",
     }
 
     # Yanlış şifre -> 401
@@ -362,19 +336,21 @@ def test_login_me_logout_and_expired_session(auth_env) -> None:
     assert bad_user.status_code == 401
     assert bad_user.json()["detail"] == "E-posta veya şifre hatalı."
 
-    # Başarılı giriş (2. cihaz) — tam profil dönmeli
+    # Başarılı giriş (2. cihaz) — sade profil dönmeli
     login = client.post(
         "/auth/login", json={"email": " STUDENT@uni.edu.tr ", "password": "passw0rd"}
     )
     assert login.status_code == 200
     token_device_2 = login.json()["token"]
     assert token_device_2 != token_device_1
+    assert set(login.json()["user"].keys()) == {"id", "email", "display_name", "phone", "created_at"}
     for key, val in expected_profile.items():
         assert login.json()["user"][key] == val
 
-    # /auth/me geçerli, eksik, bozuk ve geçersiz token testleri — tam profil dönmeli
+    # /auth/me geçerli, eksik, bozuk ve geçersiz token testleri — sade profil dönmeli
     me = client.get("/auth/me", headers=_auth_header(token_device_1))
     assert me.status_code == 200
+    assert set(me.json().keys()) == {"id", "email", "display_name", "phone", "created_at"}
     for key, val in expected_profile.items():
         assert me.json()[key] == val
 

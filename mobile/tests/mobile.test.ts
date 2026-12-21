@@ -11,7 +11,6 @@ import {
   AuthApiError,
   fetchCurrentUser,
   fetchSyncedState,
-  GRADE_LEVEL_OPTIONS,
   isValidTurkishPhone,
   loginAccount,
   logoutAccount,
@@ -518,10 +517,6 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
     email: "ogrenci@example.com",
     display_name: "Deniz Yılmaz",
     phone: "0555 123 45 67",
-    university: "Boğaziçi Üniversitesi",
-    department: "Bilgisayar Mühendisliği",
-    grade_level: "3. Sınıf",
-    city: "İstanbul",
     created_at: "2026-12-20T10:00:00Z",
   };
   const mockAuthResp = { token: "tok_abc123", user: mockUser };
@@ -572,10 +567,6 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
       display_name: "  Deniz Yılmaz  ",
       email: "  ogrenci@example.com  ",
       phone: "  0555 123 45 67  ",
-      university: "  Boğaziçi Üniversitesi  ",
-      department: "  Bilgisayar Mühendisliği  ",
-      grade_level: "  3. Sınıf  ",
-      city: "  İstanbul  ",
       password: "secretpassword",
     });
     assert.deepEqual(reg, mockAuthResp);
@@ -585,10 +576,6 @@ test("auth service helpers handle register, login, bearer headers, and sync endp
       display_name: "Deniz Yılmaz",
       email: "ogrenci@example.com",
       phone: "0555 123 45 67",
-      university: "Boğaziçi Üniversitesi",
-      department: "Bilgisayar Mühendisliği",
-      grade_level: "3. Sınıf",
-      city: "İstanbul",
       password: "secretpassword",
     });
 
@@ -677,10 +664,6 @@ test("auth service parses Turkish detail errors and exposes HTTP status on AuthA
           display_name: "Deniz Yılmaz",
           email: "gecersiz",
           phone: "0555 123 45 67",
-          university: "İTÜ",
-          department: "Bilgisayar Mühendisliği",
-          grade_level: "3. Sınıf",
-          city: "İstanbul",
           password: "secretpassword",
         }),
       /Geçerli bir e-posta adresi girin\./
@@ -732,34 +715,26 @@ test("AuthContext, BookmarksContext, RootLayout, and Radar account sync wiring c
   assert.ok(radarSrc.includes('keyboardType="phone-pad"'));
   assert.ok(radarSrc.includes("secureTextEntry"));
   assert.ok(!radarSrc.includes("(isteğe bağlı)"));
+  assert.ok(!radarSrc.includes("İleride SMS"));
+  assert.ok(!radarSrc.includes("Kaydettiğin ilanlar"));
+  assert.ok(!radarSrc.includes("Kaydettiğiniz ilanları"));
+  assert.ok(!radarSrc.includes("Üniversite"));
+  assert.ok(!radarSrc.includes("Sınıf / Durum"));
+  assert.ok(!radarSrc.includes("GRADE_LEVEL_OPTIONS"));
+  assert.ok(!radarSrc.includes("user.university"));
+  assert.ok(!radarSrc.includes("user.department"));
+  assert.ok(!radarSrc.includes("user.grade_level"));
+  assert.ok(!radarSrc.includes("user.city"));
   assert.ok(radarSrc.includes("Ad Soyad"));
+  assert.ok(radarSrc.includes("E-posta"));
   assert.ok(radarSrc.includes("Telefon Numarası"));
   assert.ok(radarSrc.includes("05XX XXX XX XX"));
-  assert.ok(radarSrc.includes("İleride SMS bildirimleri için kullanılacaktır."));
-  assert.ok(radarSrc.includes("Üniversite"));
-  assert.ok(radarSrc.includes("Bölüm"));
-  assert.ok(radarSrc.includes("Sınıf / Durum"));
-  assert.ok(radarSrc.includes("Şehir"));
-  assert.ok(radarSrc.includes("GRADE_LEVEL_OPTIONS"));
+  assert.ok(radarSrc.includes("Şifre"));
   assert.ok(radarSrc.includes("isValidTurkishPhone"));
   assert.ok(radarSrc.includes("user.phone"));
-  assert.ok(radarSrc.includes("user.university"));
-  assert.ok(radarSrc.includes("user.department"));
-  assert.ok(radarSrc.includes("user.grade_level"));
-  assert.ok(radarSrc.includes("user.city"));
 });
 
-test("GRADE_LEVEL_OPTIONS and isValidTurkishPhone match registration contract", () => {
-  assert.deepEqual(GRADE_LEVEL_OPTIONS, [
-    "Hazırlık",
-    "1. Sınıf",
-    "2. Sınıf",
-    "3. Sınıf",
-    "4. Sınıf",
-    "Yüksek Lisans / Doktora",
-    "Yeni Mezun",
-  ]);
-
+test("isValidTurkishPhone validates Turkish mobile numbers", () => {
   assert.equal(isValidTurkishPhone("0555 123 45 67"), true);
   assert.equal(isValidTurkishPhone("+90 555 123 45 67"), true);
   assert.equal(isValidTurkishPhone("+90 (532) 123-45.67"), true);

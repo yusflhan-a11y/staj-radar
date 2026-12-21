@@ -4,6 +4,7 @@ import time
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+import httpx
 from bs4 import BeautifulSoup, Tag
 from loguru import logger
 from pydantic import ValidationError
@@ -116,9 +117,9 @@ class KariyerScraper(BaseScraper):
         self,
         category_path: str = "/is-ilanlari/stajyer",
         max_pages: Optional[int] = 2,
-        delay_seconds: float = 0.4,
+        delay_seconds: float = 1.2,
         fetch_details: bool = True,
-        detail_delay_seconds: float = 0.6,
+        detail_delay_seconds: float = 1.2,
         known_urls: Optional[Set[str]] = None,
         request_delay: Optional[float] = None,
     ):
@@ -236,13 +237,13 @@ class KariyerScraper(BaseScraper):
             return None
 
         # ISO tarih (YYYY-MM-DD...) -> DD.MM.YYYY
-        iso_match = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$", cleaned)
+        iso_match = re.match(r"^(\d{4})-(\d{2})-(\d{2})(?:[Tt].*)?$", cleaned)
         if iso_match:
             y, m, d = iso_match.groups()
             return f"{d}.{m}.{y}"
 
-        # DD.MM.YYYY (tek haneli gün/ay dahil) -> DD.MM.YYYY
-        dmy_match = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", cleaned)
+        # DD.MM.YYYY / DD/MM/YYYY / DD-MM-YYYY (tek haneli gün/ay dahil) -> DD.MM.YYYY
+        dmy_match = re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", cleaned)
         if dmy_match:
             d, m, y = map(int, dmy_match.groups())
             return f"{d:02d}.{m:02d}.{y:04d}"
@@ -269,6 +270,7 @@ class KariyerScraper(BaseScraper):
         2) Gizli span/metin içindeki closingDate:DD.MM.YYYY
         3) Nuxt SSR script yükündeki closingDate:"..."
         4) JSON-LD validThrough
+        5) Görünür Türkçe/İngilizce metin ("Son Başvuru: 15 Ocak 2027" vb.)
         kaynaklarından çıkarır.
         """
         # 1. <div closingdate="26.12.2026" ...>
@@ -297,6 +299,20 @@ class KariyerScraper(BaseScraper):
             normalized = KariyerScraper._normalize_closing_date(jsonld.get("validThrough"))
             if normalized:
                 return normalized
+
+        # 5. Görünür Türkçe/İngilizce metin fallback (örn. "Son Başvuru: 15 Ocak 2027")
+        visible_text = _tr_lower(" ".join(soup.get_text(" ", strip=True).split()))
+        if visible_text:
+            text_match = re.search(
+                r"(?:son\s+başvuru(?:\s+tarihi)?|başvuru\s+bitiş(?:\s+tarihi)?|application\s+deadline|closing\s+date)"
+                r"\s*[:\-]\s*"
+                r"(\d{4}-\d{2}-\d{2}(?:t[^\s,;|]+)?|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}\s+[a-zçğıöşü]+\.?\s+\d{4})",
+                visible_text,
+            )
+            if text_match:
+                normalized = KariyerScraper._normalize_closing_date(text_match.group(1))
+                if normalized:
+                    return normalized
 
         return None
 
@@ -595,6 +611,38 @@ class KariyerScraper(BaseScraper):
             }
         )
 
+    def _fetch_detail_page(self, url: str) -> Tuple[Optional[str], Optional[int]]:
+        """
+        Detay sayfasını HTTP durum koduyla birlikte indirir.
+        403/429 gibi engel veya rate-limit yanıtlarını çağıran tarafın ayırt edip
+        taramayı güvenle durdurabilmesi için `(html_veya_None, status_code_veya_None)` döndürür.
+        """
+        logger.info(f"[{self.platform_name}] Sayfaya bağlanılıyor: {url}")
+        try:
+            client = self._get_client()
+            response = client.get(url)
+            status_code = response.status_code
+            if status_code in (403, 429):
+                logger.warning(
+                    f"[{self.platform_name}] HTTP {status_code} alındı: {url}"
+                )
+                return None, status_code
+            response.raise_for_status()
+            logger.success(
+                f"[{self.platform_name}] Sayfa başarıyla indirildi ({status_code})"
+            )
+            return response.text, status_code
+        except httpx.HTTPStatusError as e:
+            status_code = e.response.status_code
+            logger.error(f"[{self.platform_name}] HTTP Hatası ({status_code}): {url}")
+            return None, status_code
+        except httpx.RequestError as e:
+            logger.error(f"[{self.platform_name}] Bağlantı Hatası: {url} -> {e}")
+        except Exception as e:
+            logger.error(f"[{self.platform_name}] Beklenmeyen Hata: {e}")
+
+        return None, None
+
     def scrape(self) -> List[RawJobListing]:
         """Kariyer.net ilanlarını sayfa sayfa tarar ve liste olarak döndürür."""
         all_listings: List[RawJobListing] = []
@@ -674,11 +722,24 @@ class KariyerScraper(BaseScraper):
                 )
                 enriched: List[RawJobListing] = []
                 for idx, job in enumerate(all_listings, start=1):
-                    detail_html = self.fetch_page(str(job.job_url))
+                    detail_html, status_code = self._fetch_detail_page(str(job.job_url))
+                    if status_code in (403, 429):
+                        logger.warning(
+                            f"[{self.platform_name}] Detay taraması HTTP {status_code} nedeniyle "
+                            f"durduruldu ({idx}/{len(all_listings)}: {job.job_url}). "
+                            "Kalan ve zenginleştirilmemiş ilanlar atlandı."
+                        )
+                        self.last_scrape_completed = False
+                        break
+
                     if detail_html:
                         enriched.append(self._parse_detail_page(detail_html, job))
                     else:
-                        enriched.append(job)
+                        logger.warning(
+                            f"[{self.platform_name}] Detay sayfası indirilemedi "
+                            f"(HTTP {status_code}): {job.job_url}; zenginleştirilmemiş kart eklenmedi."
+                        )
+                        self.last_scrape_completed = False
 
                     if idx % 10 == 0 or idx == len(all_listings):
                         logger.info(

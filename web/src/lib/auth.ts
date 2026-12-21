@@ -3,18 +3,6 @@ import { getApiBaseUrl } from "./api";
 
 export const AUTH_TOKEN_STORAGE_KEY = "staj-radar-auth-token";
 
-export const GRADE_LEVEL_OPTIONS = [
-  "Hazırlık",
-  "1. Sınıf",
-  "2. Sınıf",
-  "3. Sınıf",
-  "4. Sınıf",
-  "Yüksek Lisans / Doktora",
-  "Yeni Mezun",
-] as const;
-
-export type GradeLevelOption = (typeof GRADE_LEVEL_OPTIONS)[number];
-
 const TURKISH_MOBILE_PHONE_RE = /^(?:\+?90|0)?5\d{9}$/;
 
 export function isValidTurkishPhone(raw: string): boolean {
@@ -27,10 +15,6 @@ export interface AuthUser {
   email: string;
   display_name: string | null;
   phone?: string | null;
-  university?: string | null;
-  department?: string | null;
-  grade_level?: string | null;
-  city?: string | null;
   created_at: string;
 }
 
@@ -38,10 +22,6 @@ export interface RegisterParams {
   display_name: string;
   email: string;
   phone: string;
-  university: string;
-  department: string;
-  grade_level: string;
-  city: string;
   password: string;
 }
 
@@ -184,10 +164,6 @@ export async function registerAccount(
     display_name: input.display_name.trim(),
     email: input.email.trim(),
     phone: input.phone.trim(),
-    university: input.university.trim(),
-    department: input.department.trim(),
-    grade_level: input.grade_level.trim(),
-    city: input.city.trim(),
     password: input.password,
   };
   return requestAuthJson<AuthResponse>(

@@ -181,7 +181,15 @@ class TestKariyerScraper(unittest.TestCase):
             fetched_urls.append(url)
             return pages.get(url)
 
-        with patch.object(KariyerScraper, "fetch_page", side_effect=fake_fetch):
+        def fake_fetch_detail(url: str):
+            fetched_urls.append(url)
+            html = pages.get(url)
+            return (html, 200) if html else (None, 404)
+
+        with (
+            patch.object(KariyerScraper, "fetch_page", side_effect=fake_fetch),
+            patch.object(KariyerScraper, "_fetch_detail_page", side_effect=fake_fetch_detail),
+        ):
             jobs = scraper.scrape()
 
         self.assertTrue(scraper.last_scrape_completed)
@@ -263,7 +271,20 @@ class TestKariyerScraper(unittest.TestCase):
         job_nuxt = scraper._parse_detail_page(html_nuxt, base_job)
         self.assertEqual(job_nuxt.application_deadline, "26.12.2026")
 
-        # 4. Yalnızca placeholder varsa ve JSON-LD validThrough da yoksa None kalmalı
+        # 4. Görünür Türkçe metin fallback ("Son Başvuru: 15 Ocak 2027")
+        html_tr_text = """
+        <html>
+          <body>
+            <div class="job-meta">
+              <p>Son Başvuru: 15 Ocak 2027 tarihinde sona erecektir.</p>
+            </div>
+          </body>
+        </html>
+        """
+        job_tr_text = scraper._parse_detail_page(html_tr_text, base_job)
+        self.assertEqual(job_tr_text.application_deadline, "15.01.2027")
+
+        # 5. Yalnızca placeholder varsa ve JSON-LD validThrough da yoksa None kalmalı
         html_placeholder = """
         <html>
           <body>
@@ -285,7 +306,8 @@ class TestKariyerScraper(unittest.TestCase):
             default_scraper.headers.get("Referer"),
             "https://www.kariyer.net/is-ilanlari/stajyer",
         )
-        self.assertGreaterEqual(default_scraper.detail_delay_seconds, 0.5)
+        self.assertGreaterEqual(default_scraper.detail_delay_seconds, 1.2)
+        self.assertEqual(default_scraper.delay_seconds, 1.2)
         self.assertEqual(default_scraper.request_delay, default_scraper.detail_delay_seconds)
 
         fast_scraper = KariyerScraper(request_delay=0.0)

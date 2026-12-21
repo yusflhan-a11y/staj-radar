@@ -1674,10 +1674,6 @@ class JobRepository:
         password_hash: str,
         display_name: Optional[str] = None,
         phone: Optional[str] = None,
-        university: Optional[str] = None,
-        department: Optional[str] = None,
-        grade_level: Optional[str] = None,
-        city: Optional[str] = None,
     ) -> Optional[UserRecord]:
         """Yeni kullanıcı hesabı oluşturur; e-posta zaten kayıtlıysa None döndürür."""
 
@@ -1695,10 +1691,6 @@ class JobRepository:
                 email=clean_email,
                 display_name=_clean(display_name),
                 phone=_clean(phone),
-                university=_clean(university),
-                department=_clean(department),
-                grade_level=_clean(grade_level),
-                city=_clean(city),
                 password_hash=password_hash,
                 created_at=now,
                 updated_at=now,

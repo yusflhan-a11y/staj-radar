@@ -6,7 +6,6 @@ import test from "node:test";
 import { fetchFilters, fetchJobs, safeHttpUrl } from "../src/lib/api";
 import {
   AuthApiError,
-  GRADE_LEVEL_OPTIONS,
   fetchCurrentUser,
   fetchSyncedState,
   isValidTurkishPhone,
@@ -501,17 +500,7 @@ test("filterAndSortJobs filters by candidateLevel cleanly", () => {
   assert.equal(filterAndSortJobs(sample, { candidateLevel: "" }).length, 4);
 });
 
-test("GRADE_LEVEL_OPTIONS and isValidTurkishPhone validate Turkish mobile formats", () => {
-  assert.deepEqual(GRADE_LEVEL_OPTIONS, [
-    "Hazırlık",
-    "1. Sınıf",
-    "2. Sınıf",
-    "3. Sınıf",
-    "4. Sınıf",
-    "Yüksek Lisans / Doktora",
-    "Yeni Mezun",
-  ]);
-
+test("isValidTurkishPhone validates Turkish mobile formats", () => {
   assert.equal(isValidTurkishPhone("0532 123 45 67"), true);
   assert.equal(isValidTurkishPhone("+90 532 123 45 67"), true);
   assert.equal(isValidTurkishPhone("+90 (532) 123-45-67"), true);
@@ -529,7 +518,7 @@ test("GRADE_LEVEL_OPTIONS and isValidTurkishPhone validate Turkish mobile format
   assert.equal(isValidTurkishPhone("++905321234567"), false);
 });
 
-test("registerAccount and loginAccount send JSON payloads and parse AuthResponse", async () => {
+test("registerAccount and loginAccount send 4-field JSON payload and parse AuthResponse", async () => {
   const originalFetch = globalThis.fetch;
   const captured: Array<{ url: string; method: string; body: string; headers: Headers }> = [];
   const sampleAuth = {
@@ -539,10 +528,6 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
       email: "deniz@itu.edu.tr",
       display_name: "Deniz Yılmaz",
       phone: "0532 123 45 67",
-      university: "İstanbul Teknik Üniversitesi",
-      department: "Bilgisayar Mühendisliği",
-      grade_level: "3. Sınıf",
-      city: "İstanbul",
       created_at: "2026-12-20T12:00:00Z",
     },
   };
@@ -567,10 +552,6 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
         display_name: "  Deniz Yılmaz  ",
         email: "  deniz@itu.edu.tr  ",
         phone: "  0532 123 45 67  ",
-        university: "  İstanbul Teknik Üniversitesi  ",
-        department: "  Bilgisayar Mühendisliği  ",
-        grade_level: "  3. Sınıf  ",
-        city: "  İstanbul  ",
         password: "secretpassword",
       },
       "http://127.0.0.1:8000/"
@@ -579,10 +560,6 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
     assert.equal(reg.user.email, "deniz@itu.edu.tr");
     assert.equal(reg.user.display_name, "Deniz Yılmaz");
     assert.equal(reg.user.phone, "0532 123 45 67");
-    assert.equal(reg.user.university, "İstanbul Teknik Üniversitesi");
-    assert.equal(reg.user.department, "Bilgisayar Mühendisliği");
-    assert.equal(reg.user.grade_level, "3. Sınıf");
-    assert.equal(reg.user.city, "İstanbul");
     assert.equal(captured[0].url, "http://127.0.0.1:8000/auth/register");
     assert.equal(captured[0].method, "POST");
     assert.equal(captured[0].headers.get("content-type"), "application/json");
@@ -590,10 +567,6 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
       display_name: "Deniz Yılmaz",
       email: "deniz@itu.edu.tr",
       phone: "0532 123 45 67",
-      university: "İstanbul Teknik Üniversitesi",
-      department: "Bilgisayar Mühendisliği",
-      grade_level: "3. Sınıf",
-      city: "İstanbul",
       password: "secretpassword",
     });
 
@@ -611,6 +584,22 @@ test("registerAccount and loginAccount send JSON payloads and parse AuthResponse
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("AuthModal keeps only 4 mandatory register fields without removed copy", () => {
+  const modalSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/components/app/AuthModal.tsx"),
+    "utf8"
+  );
+  assert.ok(modalSrc.includes("Ad Soyad"));
+  assert.ok(modalSrc.includes("E-posta"));
+  assert.ok(modalSrc.includes("Telefon Numarası"));
+  assert.ok(modalSrc.includes("Şifre"));
+  assert.ok(!modalSrc.includes("İleride SMS"));
+  assert.ok(!modalSrc.includes("Kaydettiğin ilanlar"));
+  assert.ok(!modalSrc.includes("Üniversite"));
+  assert.ok(!modalSrc.includes("Sınıf / Durum"));
+  assert.ok(!modalSrc.includes("isteğe bağlı"));
 });
 
 test("fetchSyncedState, pushSyncedState, and mergeSyncedState send Bearer auth and payloads", async () => {

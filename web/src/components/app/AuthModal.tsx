@@ -3,7 +3,6 @@
 import { AlertCircle, CheckCircle2, LogOut, RefreshCw, User, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import {
-  GRADE_LEVEL_OPTIONS,
   isValidTurkishPhone,
   loginAccount,
   registerAccount,
@@ -54,12 +53,8 @@ export function AuthModal({
 }: AuthModalProps) {
   const [mode, setMode] = useState<AuthMode>("login");
   const [displayName, setDisplayName] = useState<string>("");
-  const [phone, setPhone] = useState<string>("");
   const [email, setEmail] = useState<string>("");
-  const [university, setUniversity] = useState<string>("");
-  const [department, setDepartment] = useState<string>("");
-  const [gradeLevel, setGradeLevel] = useState<string>("");
-  const [city, setCity] = useState<string>("");
+  const [phone, setPhone] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
@@ -68,10 +63,6 @@ export function AuthModal({
   const resetRegisterDrafts = () => {
     setDisplayName("");
     setPhone("");
-    setUniversity("");
-    setDepartment("");
-    setGradeLevel("");
-    setCity("");
     setPassword("");
   };
 
@@ -110,37 +101,17 @@ export function AuthModal({
     if (mode === "register") {
       const trimmedDisplayName = displayName.trim();
       const trimmedPhone = phone.trim();
-      const trimmedUniversity = university.trim();
-      const trimmedDepartment = department.trim();
-      const trimmedGradeLevel = gradeLevel.trim();
-      const trimmedCity = city.trim();
 
       if (!trimmedDisplayName) {
         setError("Lütfen ad ve soyadınızı girin.");
-        return;
-      }
-      if (!trimmedPhone || !isValidTurkishPhone(trimmedPhone)) {
-        setError("Lütfen geçerli bir Türkiye cep telefonu numarası girin (ör. 05XX XXX XX XX).");
         return;
       }
       if (!trimmedEmail) {
         setError("Lütfen e-posta adresinizi girin.");
         return;
       }
-      if (!trimmedUniversity) {
-        setError("Lütfen üniversitenizi girin.");
-        return;
-      }
-      if (!trimmedDepartment) {
-        setError("Lütfen bölümünüzü girin.");
-        return;
-      }
-      if (!trimmedGradeLevel) {
-        setError("Lütfen sınıf veya durumunuzu seçin.");
-        return;
-      }
-      if (!trimmedCity) {
-        setError("Lütfen şehrinizi girin.");
+      if (!trimmedPhone || !isValidTurkishPhone(trimmedPhone)) {
+        setError("Lütfen geçerli bir Türkiye cep telefonu numarası girin (ör. 05XX XXX XX XX).");
         return;
       }
       if (password.length < 6) {
@@ -154,10 +125,6 @@ export function AuthModal({
           display_name: trimmedDisplayName,
           email: trimmedEmail,
           phone: trimmedPhone,
-          university: trimmedUniversity,
-          department: trimmedDepartment,
-          grade_level: trimmedGradeLevel,
-          city: trimmedCity,
           password,
         });
         await onAuthSuccess(auth);
@@ -256,47 +223,11 @@ export function AuthModal({
                   <p className="auth-modal__name">{user.display_name.trim()}</p>
                 )}
                 <p className="auth-modal__email muted">{user.email}</p>
+                {user.phone?.trim() && (
+                  <p className="auth-modal__email muted mono">{user.phone.trim()}</p>
+                )}
               </div>
             </div>
-
-            {(user.phone ||
-              user.university ||
-              user.department ||
-              user.grade_level ||
-              user.city) && (
-              <dl className="auth-modal__details">
-                {user.phone && (
-                  <div className="auth-modal__detail-item">
-                    <dt className="auth-modal__detail-label">Telefon</dt>
-                    <dd className="auth-modal__detail-value mono">{user.phone}</dd>
-                  </div>
-                )}
-                {user.university && (
-                  <div className="auth-modal__detail-item">
-                    <dt className="auth-modal__detail-label">Üniversite</dt>
-                    <dd className="auth-modal__detail-value">{user.university}</dd>
-                  </div>
-                )}
-                {user.department && (
-                  <div className="auth-modal__detail-item">
-                    <dt className="auth-modal__detail-label">Bölüm</dt>
-                    <dd className="auth-modal__detail-value">{user.department}</dd>
-                  </div>
-                )}
-                {user.grade_level && (
-                  <div className="auth-modal__detail-item">
-                    <dt className="auth-modal__detail-label">Sınıf / Durum</dt>
-                    <dd className="auth-modal__detail-value">{user.grade_level}</dd>
-                  </div>
-                )}
-                {user.city && (
-                  <div className="auth-modal__detail-item">
-                    <dt className="auth-modal__detail-label">Şehir</dt>
-                    <dd className="auth-modal__detail-value">{user.city}</dd>
-                  </div>
-                )}
-              </dl>
-            )}
 
             <div
               className={`auth-modal__sync-row ${
@@ -329,10 +260,6 @@ export function AuthModal({
                 </>
               )}
             </div>
-
-            <p className="auth-modal__helper muted">
-              Kaydettiğin ilanlar, başvuruların, notların ve filtrelerin tüm cihazlarında eşitlenir.
-            </p>
 
             <div className="auth-modal__actions">
               <button
@@ -389,12 +316,8 @@ export function AuthModal({
               </button>
             </div>
 
-            <p className="auth-modal__helper muted">
-              Kaydettiğin ilanlar, başvuruların, notların ve filtrelerin tüm cihazlarında eşitlenir.
-            </p>
-
             {mode === "register" ? (
-              <div className="auth-modal__grid">
+              <>
                 <div className="filter-field">
                   <label htmlFor="auth-display-name" className="filter-label">
                     Ad Soyad
@@ -409,25 +332,6 @@ export function AuthModal({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                   />
-                </div>
-
-                <div className="filter-field">
-                  <label htmlFor="auth-phone" className="filter-label">
-                    Telefon Numarası
-                  </label>
-                  <input
-                    id="auth-phone"
-                    type="tel"
-                    required
-                    className="input-control"
-                    autoComplete="tel"
-                    placeholder="05XX XXX XX XX"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                  <span className="auth-modal__field-hint">
-                    İleride SMS bildirimleri için kullanılacaktır.
-                  </span>
                 </div>
 
                 <div className="filter-field">
@@ -447,69 +351,18 @@ export function AuthModal({
                 </div>
 
                 <div className="filter-field">
-                  <label htmlFor="auth-university" className="filter-label">
-                    Üniversite
+                  <label htmlFor="auth-phone" className="filter-label">
+                    Telefon Numarası
                   </label>
                   <input
-                    id="auth-university"
-                    type="text"
+                    id="auth-phone"
+                    type="tel"
                     required
                     className="input-control"
-                    autoComplete="organization"
-                    placeholder="Ör. İstanbul Teknik Üniversitesi"
-                    value={university}
-                    onChange={(e) => setUniversity(e.target.value)}
-                  />
-                </div>
-
-                <div className="filter-field">
-                  <label htmlFor="auth-department" className="filter-label">
-                    Bölüm
-                  </label>
-                  <input
-                    id="auth-department"
-                    type="text"
-                    required
-                    className="input-control"
-                    placeholder="Ör. Bilgisayar Mühendisliği"
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                  />
-                </div>
-
-                <div className="filter-field">
-                  <label htmlFor="auth-grade-level" className="filter-label">
-                    Sınıf / Durum
-                  </label>
-                  <select
-                    id="auth-grade-level"
-                    required
-                    className="input-control"
-                    value={gradeLevel}
-                    onChange={(e) => setGradeLevel(e.target.value)}
-                  >
-                    <option value="">Seçiniz...</option>
-                    {GRADE_LEVEL_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="filter-field">
-                  <label htmlFor="auth-city" className="filter-label">
-                    Şehir
-                  </label>
-                  <input
-                    id="auth-city"
-                    type="text"
-                    required
-                    className="input-control"
-                    autoComplete="address-level1"
-                    placeholder="Ör. İstanbul"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
+                    autoComplete="tel"
+                    placeholder="05XX XXX XX XX"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
                   />
                 </div>
 
@@ -529,7 +382,7 @@ export function AuthModal({
                     onChange={(e) => setPassword(e.target.value)}
                   />
                 </div>
-              </div>
+              </>
             ) : (
               <>
                 <div className="filter-field">

@@ -11,16 +11,6 @@ PASSWORD_SALT_BYTES = 16
 PASSWORD_MIN_LENGTH = 6
 PASSWORD_MAX_LENGTH = 128
 
-GRADE_LEVEL_OPTIONS: Tuple[str, ...] = (
-    "Hazırlık",
-    "1. Sınıf",
-    "2. Sınıf",
-    "3. Sınıf",
-    "4. Sınıf",
-    "Yüksek Lisans / Doktora",
-    "Yeni Mezun",
-)
-
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_SEPARATOR_RE = re.compile(r"[\s\-().+]+")
 _INVALID_PHONE_MESSAGE = "Geçerli bir cep telefonu numarası girin (ör. 05XX XXX XX XX)."
